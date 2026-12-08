@@ -209,6 +209,7 @@ input[type=text], input[type=search], input[type=number], select {
 .btn.secondary { background: var(--card-2); color: var(--text); }
 .btn.danger { background: transparent; color: var(--st-severe); border: 1px solid var(--line); }
 .btn.block { width: 100%; }
+.btn:disabled { opacity: .45; cursor: default; }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); min-height: 52px; }
@@ -263,3 +264,30 @@ input[type=text], input[type=search], input[type=number], select {
 
 footer.src { font-size: .75rem; color: var(--text-2); text-align: center; margin: 16px 0 8px; }
 footer.src a { color: inherit; }
+
+/* Kompass-Messung (Fenster über der Seite) */
+.overlay {
+  position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .45);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.sheet {
+  background: var(--card); color: var(--text); width: 100%; max-width: 480px;
+  border-radius: var(--radius) var(--radius) 0 0; padding: 16px 16px calc(16px + var(--safe-b));
+  max-height: calc(100% - var(--safe-t) - 12px); overflow-y: auto;
+}
+.sheet h2 { margin: 0 0 8px; font-size: 1.1rem; }
+.compass .hint { margin: 0 0 8px; }
+.compass .dial { display: block; width: 200px; height: 200px; margin: 4px auto; }
+.dial .ring { fill: var(--card-2); stroke: var(--line); stroke-width: 2; }
+.dial .rose line { stroke: var(--text-2); }
+.dial .rose text { fill: var(--text); font-size: 18px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.dial .rose text.north { fill: var(--st-severe); }
+.dial .mark { fill: var(--accent); }
+.dial .axis { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 4; }
+.cp-value { text-align: center; }
+.cp-value b { display: block; font-size: 2.6rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.cp-value span { color: var(--text-2); }
+.cp-state { text-align: center; min-height: 2.6em; margin: 6px 0 10px; color: var(--text-2); }
+.cp-state.warn { color: var(--old); font-weight: 600; }
+.compass .btns .btn { flex: 1; }
+.side-card .btn.block { min-height: 40px; font-weight: 500; }

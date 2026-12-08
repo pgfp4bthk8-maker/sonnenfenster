@@ -1,10 +1,10 @@
 // Service Worker: hält die App selbst auf dem Gerät vor, damit sie auch ohne Internet startet.
 // Die Wetterdaten speichert die App selbst (localStorage) – hier geht es nur um die App-Dateien.
 // Bei jeder neuen Version CACHE hochzählen – dann lädt das iPhone die neuen Dateien still im Hintergrund.
-const CACHE = 'sonnenfenster-v0.1.0';
+const CACHE = 'sonnenfenster-v0.2.0';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/app.js', './js/store.js', './js/api.js', './js/wx.js', './js/solar.js', './js/charts.js', './js/radar.js',
+  './js/app.js', './js/store.js', './js/api.js', './js/wx.js', './js/solar.js', './js/charts.js', './js/radar.js', './js/compass.js',
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];

@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.2.0 – 08.12.2026
+- **Richtung der Dachseite mit dem Kompass messen:** Unter *Mehr* hat jede Dachseite den Knopf „Richtung mit Kompass messen“. Mit dem Rücken zum Haus das iPhone flach halten, die Oberkante zeigt dorthin, wohin das Dach abfällt – die App zeigt die Richtung live an und übernimmt sie auf Tipp. Beim ersten Mal fragt das iPhone, ob die App Bewegung und Ausrichtung nutzen darf.
+- Gemessene Richtungen werden genau gespeichert (z. B. 187°) und in der Auswahl als „gemessen“ angezeigt.
+
 ## 0.1.0 – 08.12.2026
 Erste Version von Sonnenfenster.
 - **Wetter auf einen Blick:** aktuelles Wetter, die nächsten 24 Stunden und eine Vorschau auf 16 Tage. Ein Tipp auf einen Tag zeigt den Verlauf Stunde für Stunde.

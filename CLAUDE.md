@@ -25,6 +25,7 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
 | `js/solar.js` | PV-Rechnung je Dachseite, Summen, Spanne aus Ensemble, beste Stunden |
 | `js/charts.js` | SVG-Diagramme ohne Bibliothek (Linie, Fläche mit Band, Balken), Antippen zeigt Werte |
 | `js/radar.js` | Leaflet-Karte + DWD-Radarbilder (ein Bild pro Zeitpunkt für ganz Deutschland) |
+| `js/compass.js` | Richtung einer Dachseite mit dem Handykompass messen (iPhone: `webkitCompassHeading`, Erlaubnis per `DeviceOrientationEvent.requestPermission()` direkt im Fingertipp; Android: `deviceorientationabsolute`) |
 | `sw.js` | Service Worker: App-Dateien offline (nur unter https registriert, also nicht beim lokalen Test) |
 | `tools/server.js` | Testserver ohne Zusatzpakete (auch alte Node-Versionen), Port 8010 |
 | `tools/make-icons.py` | Erzeugt `icons/` mit Pillow |

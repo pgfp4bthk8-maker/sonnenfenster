@@ -6,12 +6,13 @@ import * as api from './api.js';
 import { computeSolar, bestWindow, solarKey, dayOf } from './solar.js';
 import { timeChart } from './charts.js';
 import { mountRadar } from './radar.js';
+import { openCompass, dirName } from './compass.js';
 import {
   wxText, wxIcon, fmt, deg, kwh, mm, windDir, localNow, dayShort, dayLong, dateShort, addDays, hhmm, hour,
   standText, summarizeEnsemble, confHtml, LEVEL_TEXT,
 } from './wx.js';
 
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';
 const FRESH_MS = 15 * 60e3;   // so lange gilt eine Prognose als frisch
 const OLD_MS = 3 * 3600e3;    // ab hier wird der Zeitstempel hervorgehoben
 
@@ -462,7 +463,7 @@ function dirOptions(v) {
     const sel = a === v; if (sel) has = true;
     return `<option value="${a}" ${sel ? 'selected' : ''}>${DIR_NAMES[n] || n} (${a}°)</option>`;
   });
-  if (!has) opts.unshift(`<option value="${v}" selected>${v}°</option>`);
+  if (!has) opts.unshift(`<option value="${v}" selected>${v}° gemessen (etwa ${dirName(v)})</option>`);
   return opts.join('');
 }
 
@@ -477,6 +478,7 @@ function viewSettings() {
         <label class="field"><span>Neigung (°)</span><input type="number" inputmode="numeric" step="1" min="0" max="90" data-f="tilt" value="${s.tilt}"></label>
       </div>
       <label class="field"><span>Richtung, in die die Module zeigen</span><select data-f="azimuth">${dirOptions(s.azimuth)}</select></label>
+      <button class="btn secondary block" data-act="compass" data-id="${esc(s.id)}">🧭 Richtung mit Kompass messen</button>
     </div>`).join('');
   return {
     html: `<header class="top"><span class="place"><b>⚙️ Einstellungen</b></span></header>
@@ -621,6 +623,16 @@ document.addEventListener('click', (e) => {
   } else if (act === 'delside') {
     const s = S.pv.sides.find((x) => x.id === b.dataset.id);
     if (s && confirm(`Dachseite „${s.name}“ löschen?`)) { S.pv.sides = S.pv.sides.filter((x) => x.id !== s.id); persist(); render(); }
+  } else if (act === 'compass') {
+    const s = S.pv.sides.find((x) => x.id === b.dataset.id);
+    if (!s) return;
+    openCompass(s.name, (deg) => {
+      const side = S.pv.sides.find((x) => x.id === s.id);
+      if (!side) return;
+      side.azimuth = deg;
+      persist(); render(true);
+      toast(`Richtung übernommen: ${deg}° (${dirName(deg)})`);
+    });
   } else if (act === 'backup') {
     saveBackup();
   }
