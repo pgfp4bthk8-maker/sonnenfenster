@@ -291,3 +291,11 @@ footer.src a { color: inherit; }
 .cp-state.warn { color: var(--old); font-weight: 600; }
 .sheet .btns .btn { flex: 1; }
 .side-card .btn.block { min-height: 40px; font-weight: 500; }
+
+/* Mehrere Warnungen: Sammelzeile, darunter die einzelnen Warnungen */
+.alerts-all .more { color: var(--accent); }
+.alerts-all .more::after { content: " ▾"; }
+.alerts-all[open] .more::after { content: " ▴"; }
+.alerts-list { margin-top: 10px; }
+.alerts-list .alert { background: var(--card-2); margin: 0 0 8px; }
+.alerts-list .alert:last-child { margin-bottom: 0; }

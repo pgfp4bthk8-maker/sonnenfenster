@@ -13,7 +13,7 @@ import {
   standText, summarizeEnsemble, confHtml, LEVEL_TEXT,
 } from './wx.js';
 
-export const APP_VERSION = '0.3.0';
+export const APP_VERSION = '0.3.1';
 const FRESH_MS = 15 * 60e3;   // so lange gilt eine Prognose als frisch
 const OLD_MS = 3 * 3600e3;    // ab hier wird der Zeitstempel hervorgehoben
 
@@ -114,11 +114,17 @@ function fmtAlertTime(iso) {
   const d = new Date(iso);
   return d.toLocaleString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
+const SEV_RANK = { minor: 1, moderate: 2, severe: 3, extreme: 4 };
+let alertsOpen = false; // Sammelanzeige der Warnungen aufgeklappt? (bleibt beim Neuzeichnen erhalten)
+
 function alertsHtml(d) {
   if (!d || !d.alerts || !d.alerts.alerts.length) return '';
   const now = Date.now();
-  const list = d.alerts.alerts.filter((a) => !a.expires || Date.parse(a.expires) > now);
-  return list.map((a) => {
+  const list = d.alerts.alerts
+    .filter((a) => !a.expires || Date.parse(a.expires) > now)
+    .sort((a, b) => (SEV_RANK[b.severity] || 1) - (SEV_RANK[a.severity] || 1) || String(a.onset).localeCompare(String(b.onset)));
+  if (!list.length) return '';
+  const one = (a) => {
     const sev = SEVERITY[a.severity] || SEVERITY.minor;
     return `<details class="alert ${esc(a.severity)}">
       <summary>⚠️ ${esc(a.headline_de || a.event_de)}
@@ -127,8 +133,26 @@ function alertsHtml(d) {
       ${a.instruction_de ? `<p class="muted">${esc(a.instruction_de)}</p>` : ''}
       <p class="small muted">Quelle: Deutscher Wetterdienst${d.alerts.area ? ' · ' + esc(d.alerts.area) : ''}</p>
     </details>`;
-  }).join('');
+  };
+  if (list.length === 1) return one(list[0]);
+  // Viele Warnungen: eine Sammelzeile, Einzelheiten erst nach Antippen
+  const top = list[0].severity;
+  const sev = SEVERITY[top] || SEVERITY.minor;
+  // DWD schreibt Ereignisse in Großbuchstaben ("LEICHTER SCHNEEFALL") -> "Leichter Schneefall"
+  const cap = (t) => t.toLowerCase().split(' ').map((w) => (['und', 'mit', 'oder'].includes(w) ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+  const events = [...new Set(list.map((a) => cap(String(a.event_de || a.headline_de || 'Warnung'))))];
+  const until = list.reduce((m, a) => (a.expires && (!m || a.expires > m) ? a.expires : m), '');
+  return `<details class="alert alerts-all ${esc(top)}" id="alerts-all" ${alertsOpen ? 'open' : ''}>
+      <summary>⚠️ ${list.length} Warnungen: ${esc(events.join(', '))}
+        <span class="when">Höchste Stufe: ${sev[0]} (${sev[1]})${until ? ' · bis ' + esc(fmtAlertTime(until)) : ''} · <span class="more">Einzelheiten</span></span></summary>
+      <div class="alerts-list">${list.map(one).join('')}</div>
+    </details>`;
 }
+
+// Auf- und Zuklappen der Sammelanzeige merken ("toggle" steigt nicht auf, deshalb in der Einfangphase)
+document.addEventListener('toggle', (e) => {
+  if (e.target && e.target.id === 'alerts-all') alertsOpen = e.target.open;
+}, true);
 
 function nowCard(f) {
   const c = f.current;

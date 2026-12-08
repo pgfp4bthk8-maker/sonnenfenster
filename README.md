@@ -2,7 +2,7 @@
 
 Private Wetter- und Solar-App fürs iPhone (läuft auch auf iPad und PC). Sie zeigt das Wetter der nächsten 16 Tage, wie sicher die Prognose ist, und den erwarteten Ertrag der eigenen Solaranlage – nur mit frei zugänglichen Daten, ohne Konto und ohne eigenen Server.
 
-**Version:** 0.3.0 – was sich in jeder Version geändert hat, steht in [`CHANGELOG.md`](CHANGELOG.md).
+**Version:** 0.3.1 – was sich in jeder Version geändert hat, steht in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Was die App kann
 

@@ -1,5 +1,8 @@
 # Änderungen
 
+## 0.3.1 – 08.12.2026
+- **Warnungen eingeklappt:** Gibt es mehrere Warnungen des Wetterdienstes, zeigt die Startseite nur noch eine Zeile, z. B. „⚠️ 5 Warnungen: Glätte, Sturmböen, Frost“, mit der höchsten Warnstufe. Ein Tipp klappt die einzelnen Warnungen auf. Die schwerste Warnung steht oben.
+
 ## 0.3.0 – 08.12.2026
 - **Genauere Solarprognose, vor allem für Nordseiten:** Bei bedecktem Himmel hat die App eine Nordseite fast so hoch gerechnet wie eine Südseite. Jetzt berücksichtigt sie, dass der Himmel rund um die Sonne heller ist, dass Module und Wechselrichter bei schwachem Licht schlechter arbeiten und dass kalte Module nur bei kräftiger Sonne mehr liefern. Im Winter fällt die Prognose dadurch insgesamt etwas niedriger aus.
 - **Abgleich mit deiner Anlage:** Auf der Seite *Solar* gibt es den Knopf „Momentaufnahme machen“. Du trägst ein, was jede Dachseite laut Wechselrichter-App gerade liefert. Nach 3 Aufnahmen schlägt die App für jede Dachseite eine Korrektur vor (z. B. „Nordseite 55 %“), die du mit einem Tipp übernimmst. Wetterfehler rechnen sich dabei weitgehend heraus, weil die Seiten untereinander verglichen werden.
