@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "sonnenfenster",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/server.js"],
+      "port": 8010,
+      "env": { "PORT": "8010" }
+    }
+  ]
+}

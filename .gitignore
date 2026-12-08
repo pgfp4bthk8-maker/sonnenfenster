@@ -1,0 +1,8 @@
+# Sicherungsdateien der App (enthalten Standort und Anlagendaten) nie hochladen
+sonnenfenster-sicherung-*.json
+.DS_Store
+Thumbs.db
+
+# Private Notizen für Claude Code (Namen, Pfade, Standort) – nie hochladen
+CLAUDE.local.md
+*.local.md

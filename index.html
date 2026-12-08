@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sonnenfenster</title>
+  <meta name="description" content="Private Wetter- und Solar-Prognose">
+  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101418" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Sonnenfenster">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app"></div>
+  <nav class="tabs" id="tabs" aria-label="Hauptmenü">
+    <a href="#/" data-tab="wetter"><span class="ti" aria-hidden="true">🌤️</span>Wetter</a>
+    <a href="#/solar" data-tab="solar"><span class="ti" aria-hidden="true">🔆</span>Solar</a>
+    <a href="#/radar" data-tab="radar"><span class="ti" aria-hidden="true">📡</span>Radar</a>
+    <a href="#/orte" data-tab="orte"><span class="ti" aria-hidden="true">📍</span>Orte</a>
+    <a href="#/einstellungen" data-tab="einstellungen"><span class="ti" aria-hidden="true">⚙️</span>Mehr</a>
+  </nav>
+  <noscript>Bitte JavaScript aktivieren.</noscript>
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,89 @@
+# CLAUDE.md – Übergabe für Claude Code
+
+**Sonnenfenster**: private Wetter- und Solar-App, Web-App fürs iPhone (Home-Bildschirm). Entstanden am 08.12.2026.
+Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben zum Nutzer und seinen Geräten, Standort, Anlagendaten, Pfade) steht nur in **`CLAUDE.local.md`** – git-ignoriert.
+
+## Harte Regeln
+
+1. **Keine privaten Daten im Repository** (Repo wird öffentlich für GitHub Pages): kein echter Standort, keine Anlagendaten, keine Namen, Mail-Adressen, lokalen Pfade. Solches gehört in `CLAUDE.local.md`. Vor jedem Commit den Diff prüfen. Tests mit neutralem Ort (z. B. Kassel).
+2. **Kein Build-Schritt, keine CDN-Abhängigkeiten.** Reines HTML/CSS/JS mit ES-Modulen. Bibliotheken liegen in `vendor/` (bisher nur Leaflet 1.9.4).
+3. **Nur freie Datenquellen ohne Konto/Schlüssel** (Open-Meteo, Bright Sky, DWD-WMS, OpenStreetMap). Quellen in der App nennen (Open-Meteo: CC BY 4.0).
+4. **Bei jeder neuen Version:** `APP_VERSION` in `js/app.js`, `CACHE` in `sw.js` hochzählen, neue Dateien in `FILES` von `sw.js` eintragen, `CHANGELOG.md` (deutsch, für Nutzer verständlich), Version in `README.md`, Git-Tag `vX.Y.Z`. Commit, Tag und Push nur auf Ansage des Nutzers.
+5. **Alte Sicherungen müssen einspielbar bleiben.** Neue Felder so lesen, dass sie fehlen dürfen. Bei grundlegenden Änderungen `SCHEMA` in `js/store.js` hochzählen und in `normalize()` umwandeln.
+6. Nichts unwiderruflich löschen, ohne zu fragen; Löschen in der App immer mit `confirm()`.
+
+## Architektur
+
+| Datei | Inhalt |
+|---|---|
+| `index.html` | Einstieg, Tableiste unten, lädt Leaflet und `js/app.js` |
+| `css/app.css` | Aussehen; Farben als CSS-Variablen, dunkel per `prefers-color-scheme`; Safe-Area fürs iPhone |
+| `js/app.js` | Hash-Router (`#/`, `#/tag/JJJJ-MM-TT`, `#/solar`, `#/radar`, `#/orte`, `#/einstellungen`), alle Ansichten, Laden + Zwischenspeichern, Ortssuche, Sicherung |
+| `js/store.js` | Einstellungen und Prognose-Cache in `localStorage` (`sonnenfenster.settings`, `sonnenfenster.cache.<ort>`), Sicherung als JSON |
+| `js/api.js` | Alle Abfragen (Open-Meteo Forecast/Ensemble/Geocoding, Bright Sky), Umrechnung der Himmelsrichtung |
+| `js/wx.js` | Wettercodes → Text/Symbol, deutsche Zahlen und Datumsangaben, Ensemble-Auswertung (Zuverlässigkeit) |
+| `js/solar.js` | PV-Rechnung je Dachseite, Summen, Spanne aus Ensemble, beste Stunden |
+| `js/charts.js` | SVG-Diagramme ohne Bibliothek (Linie, Fläche mit Band, Balken), Antippen zeigt Werte |
+| `js/radar.js` | Leaflet-Karte + DWD-Radarbilder (ein Bild pro Zeitpunkt für ganz Deutschland) |
+| `sw.js` | Service Worker: App-Dateien offline (nur unter https registriert, also nicht beim lokalen Test) |
+| `tools/server.js` | Testserver ohne Zusatzpakete (auch alte Node-Versionen), Port 8010 |
+| `tools/make-icons.py` | Erzeugt `icons/` mit Pillow |
+
+### Datenmodell (Einstellungen)
+
+```js
+{ schema: 1,
+  home: { id: 'home', name, info, lat, lon } | null,
+  places: [{ id: 'g<geonames-id>', name, info, lat, lon }],
+  current: 'home' | '<place-id>',
+  pv: { loss: 14, sides: [{ id, name, kwp, tilt, azimuth }] } }   // azimuth als Kompass: 90 Ost, 180 Süd, 270 West
+```
+
+## Fachliches – wichtig beim Weiterbauen
+
+- **Zeiten:** Abfragen mit `timezone=auto`; Open-Meteo liefert Ortszeit als Text. „Jetzt am Ort“ über `localNow(utc_offset_seconds)`, Vergleiche als Text.
+- **Einstrahlung und Niederschlag gelten für die Stunde davor** (Wert um 13:00 = 12–13 Uhr). Deshalb `dayOf()` in `solar.js` (00:00 gehört zum Vortag) und Diagrammpunkte bei Stunde − 0,5.
+- **Himmelsrichtung:** Open-Meteo zählt ab Süden (0 = Süd, −90 = Ost, 90 = West); umgerechnet in `toOpenMeteoAzimuth()`.
+- **Mehrere Dachseiten:** Open-Meteo nimmt nur eine Neigung/Richtung pro Anfrage → eine Anfrage pro Seite (normal + Ensemble).
+- **PV-Formel:** `kWp × GTI/1000 × (1 − Verluste) × Temperaturfaktor` (−0,37 %/°C über 25 °C Modultemperatur, Modultemperatur ≈ Luft + GTI × 0,031).
+- **Ensemble:** `ecmwf_ifs025`, 51 Läufe, 15 Tage (letzter Tag teils leer). Zuverlässigkeit: Spanne (10.–90. Perzentil) der Höchsttemperatur und Anteil der Läufe mit ≥ 1 mm Regen (`summarizeEnsemble`).
+- **Radar:** WMS `https://maps.dwd.de/geoserver/ows`, Ebene `dwd:Niederschlagsradar`, Parameter `time` (5-Minuten-Raster, ca. 2 h Vorhersage). Der Server ist **langsam** (Einzelbilder 3–40 s, `GetCapabilities` > 20 s) – deshalb rechnet die App die Zeitpunkte selbst (letzte Messung ≈ jetzt − 10 min) und lädt die Bilder im Hintergrund. Farbskala siehe Legende im DWD (`GetLegendGraphic`).
+- **Cache:** Prognose gilt 15 min als frisch; ab 3 h wird „Stand“ hervorgehoben. Ändert sich die Solaranlage oder der Heimatort, wird neu geladen (`solarKey`).
+
+## Testen
+
+- Im Projektordner `node tools/server.js` (läuft auch mit sehr alten Node-Versionen), dann `http://localhost:8010`. Für Claude Code: `.claude/launch.json` (Name `sonnenfenster`).
+- Handygröße 402 × 874 (aktuelle iPhones) und Hochformat. Hell und dunkel prüfen.
+- Nach Code-Änderungen die Seite wirklich neu laden (nur den Hash zu wechseln lädt keine neuen Module).
+- Module einzeln testen: im Browser `await import('/js/store.js?' + Date.now())`.
+
+## Veröffentlichen (Ablauf für den Nutzer)
+
+- GitHub-Repo: `sonnenfenster` (**öffentlich**, nötig für kostenloses GitHub Pages). Der lokale Ordner heißt `wetter-app`, das ist egal.
+- Live-App: `https://pgfp4bthk8-maker.github.io/sonnenfenster/` (GitHub Pages, Branch `main`, Ordner `/`).
+- Anmeldung läuft über den Git Credential Manager; die GitHub CLI (`gh`) ist installiert und angemeldet.
+
+**Erstes Mal** (Repo anlegen und Pages einschalten):
+
+```
+cd ~/Projekte/wetter-app
+git add .
+git commit -m "Sonnenfenster 0.1.0: erste Version"
+git tag v0.1.0
+gh repo create sonnenfenster --public --source . --push
+git push --tags
+gh api -X POST repos/pgfp4bthk8-maker/sonnenfenster/pages -f "source[branch]=main" -f "source[path]=/"
+```
+
+**Jede weitere Version:**
+
+```
+cd ~/Projekte/wetter-app
+git add .
+git commit -m "Kurze Beschreibung"
+git tag v0.x.y
+git push
+git push --tags
+```
+
+Vor `git add .` prüfen, dass `CLAUDE.local.md` in `.gitignore` steht und keine Sicherungsdatei (`sonnenfenster-sicherung-*.json`) im Ordner liegt (ist ebenfalls ausgeschlossen). GitHub Pages aktualisiert sich nach 1–2 Minuten; das iPhone lädt die neue Version still im Hintergrund, beim nächsten Start ist sie aktiv.
