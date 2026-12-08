@@ -64,7 +64,8 @@ export function toOpenMeteoAzimuth(compass) {
 export function fetchSideForecast(p, side) {
   return getJSON(FC + '?' + qs({
     ...ll(p),
-    hourly: 'global_tilted_irradiance,temperature_2m',
+    // Bestandteile der Einstrahlung: für die eigene Umrechnung des Streulichts (siehe solar.js)
+    hourly: 'global_tilted_irradiance,temperature_2m,shortwave_radiation,diffuse_radiation,direct_radiation,direct_normal_irradiance',
     tilt: side.tilt,
     azimuth: toOpenMeteoAzimuth(side.azimuth),
     timezone: 'auto',

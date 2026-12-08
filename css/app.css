@@ -289,5 +289,5 @@ footer.src a { color: inherit; }
 .cp-value span { color: var(--text-2); }
 .cp-state { text-align: center; min-height: 2.6em; margin: 6px 0 10px; color: var(--text-2); }
 .cp-state.warn { color: var(--old); font-weight: 600; }
-.compass .btns .btn { flex: 1; }
+.sheet .btns .btn { flex: 1; }
 .side-card .btn.block { min-height: 40px; font-weight: 500; }

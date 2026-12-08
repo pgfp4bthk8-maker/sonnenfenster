@@ -25,6 +25,7 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
 | `js/solar.js` | PV-Rechnung je Dachseite, Summen, Spanne aus Ensemble, beste Stunden |
 | `js/charts.js` | SVG-Diagramme ohne Bibliothek (Linie, Fläche mit Band, Balken), Antippen zeigt Werte |
 | `js/radar.js` | Leaflet-Karte + DWD-Radarbilder (ein Bild pro Zeitpunkt für ganz Deutschland) |
+| `js/snapshot.js` | Eingabefenster für die Momentaufnahme (Watt je Dachseite aus der Wechselrichter-App) |
 | `js/compass.js` | Richtung einer Dachseite mit dem Handykompass messen (iPhone: `webkitCompassHeading`, Erlaubnis per `DeviceOrientationEvent.requestPermission()` direkt im Fingertipp; Android: `deviceorientationabsolute`) |
 | `sw.js` | Service Worker: App-Dateien offline (nur unter https registriert, also nicht beim lokalen Test) |
 | `tools/server.js` | Testserver ohne Zusatzpakete (auch alte Node-Versionen), Port 8010 |
@@ -37,7 +38,9 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
   home: { id: 'home', name, info, lat, lon } | null,
   places: [{ id: 'g<geonames-id>', name, info, lat, lon }],
   current: 'home' | '<place-id>',
-  pv: { loss: 14, sides: [{ id, name, kwp, tilt, azimuth }] } }   // azimuth als Kompass: 90 Ost, 180 Süd, 270 West
+  pv: { loss: 14,
+        sides: [{ id, name, kwp, tilt, azimuth, corr }],   // azimuth als Kompass: 90 Ost, 180 Süd, 270 West; corr = Korrektur in % (Vorgabe 100)
+        snaps: [{ at, t, m: { sideId: W }, f: { sideId: W } }] } }   // Momentaufnahmen: gemessen / erwartet ohne Korrektur
 ```
 
 ## Fachliches – wichtig beim Weiterbauen
@@ -46,7 +49,9 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
 - **Einstrahlung und Niederschlag gelten für die Stunde davor** (Wert um 13:00 = 12–13 Uhr). Deshalb `dayOf()` in `solar.js` (00:00 gehört zum Vortag) und Diagrammpunkte bei Stunde − 0,5.
 - **Himmelsrichtung:** Open-Meteo zählt ab Süden (0 = Süd, −90 = Ost, 90 = West); umgerechnet in `toOpenMeteoAzimuth()`.
 - **Mehrere Dachseiten:** Open-Meteo nimmt nur eine Neigung/Richtung pro Anfrage → eine Anfrage pro Seite (normal + Ensemble).
-- **PV-Formel:** `kWp × GTI/1000 × (1 − Verluste) × Temperaturfaktor` (−0,37 %/°C über 25 °C Modultemperatur, Modultemperatur ≈ Luft + GTI × 0,031).
+- **PV-Formel:** `kWp × GTI/1000 × (1 − Verluste) × Temperaturfaktor × Schwachlichtfaktor × Korrektur` (−0,37 %/°C über 25 °C Modultemperatur, Modultemperatur ≈ Luft + GTI × 0,031; Kältegewinn nur anteilig bis 400 W/m²; Schwachlicht `1 + 0,03 · ln(GTI/1000)`; unter 0,5 % der kWp = 0).
+- **Streulicht (seit 0.3.0):** Open-Meteos GTI rechnet Streulicht gleichmäßig über den Himmel (isotrop) – Nordseiten bekommen dann fast so viel wie Südseiten. `anisoGti()` in `solar.js` verteilt es nach Hay-Davies um, nur aus Open-Meteos Werten (GHI, DHI, direkt waagerecht, DNI; Rb = direkter Anteil auf der Fläche / direkt waagerecht). Ensemble-Läufe werden mit dem Verhältnis aus der normalen Prognose umgerechnet.
+- **Momentaufnahmen:** Der Nutzer trägt die Watt je Dachseite aus der Wechselrichter-App ein; gespeichert wird dazu die erwartete Leistung ohne Korrektur (`sideKwAt`, zwischen den Stundenmitten gemittelt). `suggestCorrections`: Median des Verhältnisses jeder Seite zu den anderen derselben Aufnahme × Median des Gesamtverhältnisses; Vorschlag ab 3 Aufnahmen, gerundet auf 5 %, 10–150 %.
 - **Ensemble:** `ecmwf_ifs025`, 51 Läufe, 15 Tage (letzter Tag teils leer). Zuverlässigkeit: Spanne (10.–90. Perzentil) der Höchsttemperatur und Anteil der Läufe mit ≥ 1 mm Regen (`summarizeEnsemble`).
 - **Radar:** WMS `https://maps.dwd.de/geoserver/ows`, Ebene `dwd:Niederschlagsradar`, Parameter `time` (5-Minuten-Raster, ca. 2 h Vorhersage). Der Server ist **langsam** (Einzelbilder 3–40 s, `GetCapabilities` > 20 s) – deshalb rechnet die App die Zeitpunkte selbst (letzte Messung ≈ jetzt − 10 min) und lädt die Bilder im Hintergrund. Farbskala siehe Legende im DWD (`GetLegendGraphic`).
 - **Cache:** Prognose gilt 15 min als frisch; ab 3 h wird „Stand“ hervorgehoben. Ändert sich die Solaranlage oder der Heimatort, wird neu geladen (`solarKey`).

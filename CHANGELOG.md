@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.3.0 – 08.12.2026
+- **Genauere Solarprognose, vor allem für Nordseiten:** Bei bedecktem Himmel hat die App eine Nordseite fast so hoch gerechnet wie eine Südseite. Jetzt berücksichtigt sie, dass der Himmel rund um die Sonne heller ist, dass Module und Wechselrichter bei schwachem Licht schlechter arbeiten und dass kalte Module nur bei kräftiger Sonne mehr liefern. Im Winter fällt die Prognose dadurch insgesamt etwas niedriger aus.
+- **Abgleich mit deiner Anlage:** Auf der Seite *Solar* gibt es den Knopf „Momentaufnahme machen“. Du trägst ein, was jede Dachseite laut Wechselrichter-App gerade liefert. Nach 3 Aufnahmen schlägt die App für jede Dachseite eine Korrektur vor (z. B. „Nordseite 55 %“), die du mit einem Tipp übernimmst. Wetterfehler rechnen sich dabei weitgehend heraus, weil die Seiten untereinander verglichen werden.
+- **Korrektur je Dachseite** auch von Hand einstellbar unter *Mehr*.
+- Momentaufnahmen und Korrekturen sind in der Sicherung enthalten. Ältere Sicherungen lassen sich weiter einlesen.
+
 ## 0.2.0 – 08.12.2026
 - **Richtung der Dachseite mit dem Kompass messen:** Unter *Mehr* hat jede Dachseite den Knopf „Richtung mit Kompass messen“. Mit dem Rücken zum Haus das iPhone flach halten, die Oberkante zeigt dorthin, wohin das Dach abfällt – die App zeigt die Richtung live an und übernimmt sie auf Tipp. Beim ersten Mal fragt das iPhone, ob die App Bewegung und Ausrichtung nutzen darf.
 - Gemessene Richtungen werden genau gespeichert (z. B. 187°) und in der Auswahl als „gemessen“ angezeigt.

@@ -3,16 +3,17 @@
 
 import * as store from './store.js';
 import * as api from './api.js';
-import { computeSolar, bestWindow, solarKey, dayOf } from './solar.js';
+import { computeSolar, bestWindow, solarKey, dayOf, sideKwAt, suggestCorrections, SNAP_MIN, SNAP_GOOD } from './solar.js';
 import { timeChart } from './charts.js';
 import { mountRadar } from './radar.js';
 import { openCompass, dirName } from './compass.js';
+import { openSnapshot } from './snapshot.js';
 import {
   wxText, wxIcon, fmt, deg, kwh, mm, windDir, localNow, dayShort, dayLong, dateShort, addDays, hhmm, hour,
   standText, summarizeEnsemble, confHtml, LEVEL_TEXT,
 } from './wx.js';
 
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.3.0';
 const FRESH_MS = 15 * 60e3;   // so lange gilt eine Prognose als frisch
 const OLD_MS = 3 * 3600e3;    // ab hier wird der Zeitstempel hervorgehoben
 
@@ -374,6 +375,86 @@ function viewDay(date) {
   };
 }
 
+// ---- Abgleich mit der echten Anlage (Momentaufnahmen) ----
+
+const snapTime = (sn) => {
+  const t = sn.t || '';
+  return t ? `${dateShort(t.slice(0, 10))} ${t.slice(11, 16)}` : new Date(sn.at).toLocaleString('de-DE');
+};
+
+function calibHtml() {
+  const snaps = S.pv.snaps || [];
+  const sides = S.pv.sides.filter((x) => x.kwp > 0);
+  const sug = suggestCorrections(snaps, sides);
+  let result = '';
+  if (sug.used >= SNAP_MIN) {
+    const rows = sug.sides.map((x) => `<tr><td>${esc(x.name)}</td><td>${fmt(x.cur)} %</td><td><b>${x.pct === null ? '–' : fmt(x.pct) + ' %'}</b></td></tr>`).join('');
+    const changed = sug.sides.some((x) => x.pct !== null && x.pct !== x.cur);
+    result = `<table class="sides"><thead><tr><th>Seite</th><th>jetzt</th><th>Vorschlag</th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="small muted" style="margin:8px 0">${sug.used < SNAP_GOOD ? `Vorläufig – ab ${SNAP_GOOD} Aufnahmen wird der Vorschlag sicherer.` : `Aus ${sug.used} Aufnahmen.`}
+      Insgesamt lag die Anlage bei ${fmt(sug.level * 100)} % der Prognose.</p>
+      ${changed ? '<button class="btn block" data-act="applycorr">Vorschläge übernehmen</button>' : '<p class="small" style="margin:0">✓ Die Korrekturen sind auf dem Stand der Aufnahmen.</p>'}`;
+  } else {
+    const left = SNAP_MIN - sug.used;
+    result = `<p class="small muted" style="margin:0 0 10px">${sug.used ? `${sug.used} brauchbare Aufnahme${sug.used > 1 ? 'n' : ''} – ` : ''}noch ${left} Aufnahme${left > 1 ? 'n' : ''} bis zum ersten Vorschlag.</p>`;
+  }
+  const list = snaps.slice().reverse().map((sn) => {
+    const parts = sides.filter((x) => sn.m[x.id] !== undefined)
+      .map((x) => `${esc(x.name)} ${fmt(sn.m[x.id])} W <span class="muted">(Prognose ${sn.f[x.id] !== undefined ? fmt(sn.f[x.id]) + ' W' : '–'})</span>`).join('<br>');
+    return `<li><span class="grow small"><b>${snapTime(sn)}</b>${parts || '<span class="muted">Dachseiten inzwischen geändert</span>'}</span>
+      <button class="iconbtn" data-act="delsnap" data-at="${sn.at}" aria-label="Aufnahme löschen">🗑️</button></li>`;
+  }).join('');
+  return `<section class="card"><h2>📏 Abgleich mit deiner Anlage</h2>
+      <p class="hint" style="margin-top:0">Lies in der App deines Wechselrichters ab, was jede Dachseite gerade liefert, und trag es hier ein.
+      Aus mehreren Aufnahmen an verschiedenen Tagen berechnet Sonnenfenster für jede Dachseite eine Korrektur der Prognose.</p>
+      ${result}
+      <button class="btn ${sug.used >= SNAP_MIN ? 'secondary ' : ''}block" data-act="snap" style="margin-top:10px">Momentaufnahme machen</button>
+      ${snaps.length ? `<details style="margin-top:10px"><summary class="small" style="cursor:pointer;min-height:32px">Bisherige Aufnahmen (${snaps.length})</summary>
+        <ul class="list snaps">${list}</ul></details>` : ''}
+    </section>`;
+}
+
+function startSnapshot() {
+  const d = dataFor(S.home);
+  const s = d && d.solar;
+  const sides = S.pv.sides.filter((x) => x.kwp > 0);
+  if (!s || !sides.every((x) => s.sides.some((y) => y.id === x.id))) {
+    alert('Die Solarprognose ist noch nicht geladen oder passt nicht zu den eingetragenen Dachseiten. Bitte kurz warten oder oben auf ↻ tippen.');
+    return;
+  }
+  const nowIso = localNow(s.offset || 0);
+  const kw = sideKwAt(s, nowIso);
+  if (!kw) {
+    alert('Die geladene Prognose ist zu alt. Bitte oben auf ↻ tippen und dann noch einmal versuchen.');
+    return;
+  }
+  const total = kw.reduce((a, v) => a + v, 0);
+  if (total < 0.05) {
+    alert('Gerade erwartet die App keinen nennenswerten Ertrag (Nacht oder sehr dunkel). Mach die Aufnahme lieber tagsüber, am besten um die Mittagszeit.');
+    return;
+  }
+  const list = s.sides.map((x, k) => ({ id: x.id, name: x.name, kw: kw[k] }));
+  openSnapshot(list, nowIso.slice(11, 16), (m) => {
+    const f = {};
+    list.forEach((x) => { f[x.id] = Math.round(x.kw * 1000); });
+    S.pv.snaps = (S.pv.snaps || []).concat([{ at: Date.now(), t: nowIso, m, f }]);
+    persist(); render(true);
+    const used = suggestCorrections(S.pv.snaps, S.pv.sides.filter((x) => x.kwp > 0)).used;
+    toast(used >= SNAP_MIN ? 'Aufnahme gespeichert – Vorschlag aktualisiert' : `Aufnahme gespeichert (${used} von ${SNAP_MIN})`);
+  });
+}
+
+function applyCorrections() {
+  const sides = S.pv.sides.filter((x) => x.kwp > 0);
+  const sug = suggestCorrections(S.pv.snaps, sides).sides.filter((x) => x.pct !== null && x.pct !== x.cur);
+  if (!sug.length) return;
+  const what = sug.map((x) => `${x.name}: ${x.cur} % → ${x.pct} %`).join('\n');
+  if (!confirm(`Korrekturen übernehmen?\n\n${what}\n\nDu kannst sie unter „Mehr“ jederzeit ändern.`)) return;
+  sug.forEach((x) => { const side = S.pv.sides.find((y) => y.id === x.id); if (side) side.corr = x.pct; });
+  persist(); render(true); refresh(S.home);
+  toast('Korrekturen übernommen – Prognose wird neu berechnet');
+}
+
 function viewSolar() {
   const home = S.home;
   if (!S.pv.sides.length) {
@@ -400,7 +481,8 @@ function viewSolar() {
     </li>`).join('');
   const sideRows = s.sides.map((side, k) => {
     const t = s.days.find((x) => x.date === today), m = s.days.find((x) => x.date === tomorrow);
-    return `<tr><td>${esc(side.name)}</td><td>${fmt(side.kwp, 1)}</td><td>${t ? kwh(t.sides[k]) : '–'}</td><td>${m ? kwh(m.sides[k]) : '–'}</td></tr>`;
+    const c = Number.isFinite(side.corr) && side.corr !== 100 ? `<br><small class="muted">Korrektur ${fmt(side.corr)} %</small>` : '';
+    return `<tr><td>${esc(side.name)}${c}</td><td>${fmt(side.kwp, 1)}</td><td>${t ? kwh(t.sides[k]) : '–'}</td><td>${m ? kwh(m.sides[k]) : '–'}</td></tr>`;
   }).join('');
   const week = s.days.slice(0, 7).reduce((a, x) => a + x.kwh, 0);
   return {
@@ -418,9 +500,12 @@ function viewSolar() {
       <section class="card"><h2>Dachseiten</h2>
         <table class="sides"><thead><tr><th>Seite</th><th>kWp</th><th>heute</th><th>morgen</th></tr></thead><tbody>${sideRows}</tbody></table>
         <p class="small muted" style="margin:8px 0 0">Gesamt ${fmt(s.kwp, 1)} kWp, Verluste ${fmt(S.pv.loss)} %. Ändern unter <a href="#/einstellungen">Mehr</a>.</p></section>
+      ${calibHtml()}
       <section class="card small muted">
         <b>So rechnet die App:</b> Open-Meteo liefert für jede Dachseite die Sonneneinstrahlung auf die schräge Modulfläche.
-        Daraus ergibt sich mit der Leistung (kWp), den Verlusten und einem Abschlag für warme Module der Ertrag.
+        Die App rechnet das Streulicht so um, dass der helle Himmel rund um die Sonne vor allem der Sonnenseite zugutekommt.
+        Daraus ergibt sich mit der Leistung (kWp), den Verlusten, einem Abschlag für warme Module und für schwaches Licht
+        und deiner Korrektur je Dachseite der Ertrag.
         Schatten, Schnee auf den Modulen und eine Begrenzung durch den Wechselrichter kennt die App nicht – die Werte sind Schätzungen.
       </section>` + sourcesFooter(),
     after: () => {
@@ -479,6 +564,8 @@ function viewSettings() {
       </div>
       <label class="field"><span>Richtung, in die die Module zeigen</span><select data-f="azimuth">${dirOptions(s.azimuth)}</select></label>
       <button class="btn secondary block" data-act="compass" data-id="${esc(s.id)}">🧭 Richtung mit Kompass messen</button>
+      <label class="field" style="margin-top:8px"><span>Korrektur der Prognose (%) – 100 = keine</span>
+        <input type="number" inputmode="numeric" step="5" min="10" max="150" data-f="corr" value="${s.corr}"></label>
     </div>`).join('');
   return {
     html: `<header class="top"><span class="place"><b>⚙️ Einstellungen</b></span></header>
@@ -487,7 +574,8 @@ function viewSettings() {
         <details><summary class="small" style="cursor:pointer;min-height:32px">Heimatort ändern</summary>${searchBox('sethome')}</details>
       </section>
       <section class="card"><h2>🔆 Solaranlage</h2>
-        <p class="hint">Pro Dachseite: Leistung in kWp, Neigung der Module (0° = flach, 90° = senkrecht) und Himmelsrichtung. Ungefähre Werte reichen.</p>
+        <p class="hint">Pro Dachseite: Leistung in kWp, Neigung der Module (0° = flach, 90° = senkrecht) und Himmelsrichtung. Ungefähre Werte reichen.
+          Die Korrektur schlägt die App nach ein paar Momentaufnahmen auf der Seite <a href="#/solar">Solar</a> vor.</p>
         <div id="sides">${sides || '<p class="muted small">Noch keine Dachseite eingetragen.</p>'}</div>
         <button class="btn secondary block" data-act="addside">＋ Dachseite hinzufügen</button>
         <label class="field" style="margin-top:14px"><span>Verluste der Anlage (%)</span>
@@ -633,6 +721,13 @@ document.addEventListener('click', (e) => {
       persist(); render(true);
       toast(`Richtung übernommen: ${deg}° (${dirName(deg)})`);
     });
+  } else if (act === 'snap') {
+    startSnapshot();
+  } else if (act === 'applycorr') {
+    applyCorrections();
+  } else if (act === 'delsnap') {
+    const sn = (S.pv.snaps || []).find((x) => String(x.at) === b.dataset.at);
+    if (sn && confirm(`Aufnahme vom ${snapTime(sn)} löschen?`)) { S.pv.snaps = S.pv.snaps.filter((x) => x !== sn); persist(); render(true); }
   } else if (act === 'backup') {
     saveBackup();
   }

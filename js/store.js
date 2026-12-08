@@ -8,7 +8,7 @@ const CACHE = 'sonnenfenster.cache.';
 export const SCHEMA = 1;
 
 export function defaults() {
-  return { schema: SCHEMA, home: null, places: [], current: 'home', pv: { sides: [], loss: 14 } };
+  return { schema: SCHEMA, home: null, places: [], current: 'home', pv: { sides: [], loss: 14, snaps: [] } };
 }
 
 const num = (v, lo, hi, dflt) => {
@@ -36,7 +36,27 @@ function normSide(s, i) {
     kwp: num(s.kwp, 0, 1000, 5),
     tilt: num(s.tilt, 0, 90, 30),
     azimuth: num(s.azimuth, 0, 359, 180), // Kompass: 90 = Ost, 180 = Süd, 270 = West
+    corr: num(s.corr, 10, 150, 100),      // Korrektur der Prognose in % (seit 0.3.0, fehlt in älteren Sicherungen)
   };
+}
+
+// Momentaufnahme: at = Zeitpunkt (ms), t = Ortszeit als Text, m = gemessene Watt je Dachseite,
+// f = erwartete Watt je Dachseite ohne Korrektur (seit 0.3.0)
+function normSnap(x) {
+  if (!x || typeof x !== 'object') return null;
+  const at = Number(x.at);
+  if (!Number.isFinite(at)) return null;
+  const watts = (o) => {
+    const r = {};
+    if (o && typeof o === 'object') {
+      Object.keys(o).forEach((k) => {
+        const n = Number(o[k]);
+        if (Number.isFinite(n) && n >= 0 && n < 1e6) r[String(k).slice(0, 40)] = Math.round(n);
+      });
+    }
+    return r;
+  };
+  return { at, t: String(x.t || '').slice(0, 16), m: watts(x.m), f: watts(x.f) };
 }
 
 export function normalize(s) {
@@ -49,7 +69,8 @@ export function normalize(s) {
   const sides = (Array.isArray(pv.sides) ? pv.sides : []).map(normSide).filter(Boolean);
   let current = String(s.current || 'home');
   if (current !== 'home' && !places.some((p) => p.id === current)) current = 'home';
-  return { schema: SCHEMA, home, places, current, pv: { sides, loss: num(pv.loss, 0, 50, 14) } };
+  const snaps = (Array.isArray(pv.snaps) ? pv.snaps : []).map(normSnap).filter(Boolean).sort((a, b) => a.at - b.at).slice(-40);
+  return { schema: SCHEMA, home, places, current, pv: { sides, loss: num(pv.loss, 0, 50, 14), snaps } };
 }
 
 export function load() {
