@@ -83,13 +83,27 @@ gh api -X POST repos/pgfp4bthk8-maker/sonnenfenster/pages -f "source[branch]=mai
 
 **Jede weitere Version:**
 
+**Seit 13.12.2026 ist `main` geschützt** (GitHub-Ruleset „main schützen“, ohne Ausnahme): Ein direktes `git push` auf `main` wird abgewiesen. Jede Änderung läuft über einen eigenen Branch und einen Pull Request; der Tag kommt erst nach dem Übernehmen auf den Commit in `main` (beim Übernehmen mit `--rebase` ändert sich die Commit-Kennung). Ein Befehl pro Zeile, `0.x.y` durch die neue Versionsnummer ersetzen.
+
 ```
 cd ~/Projekte/wetter-app
+git switch -c version-0.x.y
 git add .
-git commit -m "Kurze Beschreibung"
+git commit -m "Version 0.x.y: Kurze Beschreibung"
+git push -u origin version-0.x.y
+gh pr create --fill
+gh pr merge --rebase --delete-branch
+git switch main
+git pull
 git tag v0.x.y
-git push
-git push --tags
+git push origin v0.x.y
 ```
 
 Vor `git add .` prüfen, dass `CLAUDE.local.md` in `.gitignore` steht und keine Sicherungsdatei (`sonnenfenster-sicherung-*.json`) im Ordner liegt (ist ebenfalls ausgeschlossen). GitHub Pages aktualisiert sich nach 1–2 Minuten; das iPhone lädt die neue Version still im Hintergrund, beim nächsten Start ist sie aktiv.
+
+## Nachtschicht (seit 13.12.2026)
+
+Eine geplante Cloud-Sitzung arbeitet nachts reihum an dieser und vier weiteren Apps. Anweisung und Plan: `docs/nachtschicht.md` und `docs/plan-nachtschicht.md` im Repo `soultape-stage`. Sie legt Vorschläge als Issues an (Etiketten `nachtschicht` + `fehler`/`bedienung`/`idee`) und baut nur Issues mit dem Etikett `bauen` – auf einem eigenen Branch `nacht/…` mit Pull Request. Übernehmen und Tag setzen nur nach Freigabe des Nutzers. Abgelehnte Vorschläge werden als „not planned“ geschlossen und nicht wieder vorgeschlagen.
+
+**Bewusst zurückgestellt – nicht vorschlagen:**
+- (noch nichts)
