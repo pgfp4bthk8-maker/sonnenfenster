@@ -2,11 +2,12 @@
 
 Private Wetter- und Solar-App fürs iPhone (läuft auch auf iPad und PC). Sie zeigt das Wetter der nächsten 16 Tage, wie sicher die Prognose ist, und den erwarteten Ertrag der eigenen Solaranlage – nur mit frei zugänglichen Daten, ohne Konto und ohne eigenen Server.
 
-**Version:** 0.4.2 – was sich in jeder Version geändert hat, steht in [`CHANGELOG.md`](CHANGELOG.md).
+**Version:** 0.5.0 – was sich in jeder Version geändert hat, steht in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Was die App kann
 
 - **Wetter auf einen Blick:** aktuell, nächste 24 Stunden, 16 Tage. Tippen auf einen Tag zeigt Temperatur, Regen und Solarertrag Stunde für Stunde.
+- **Sonnenstunden** für jeden Tag als Balken in der Übersicht.
 - **Zuverlässigkeit:** ●●● sicher, ●●○ mittel, ●○○ unsicher – berechnet aus 51 Rechenläufen des europäischen Wettermodells (ECMWF-Ensemble). Dazu die Spanne der Temperatur.
 - **Solarprognose** für den Heimatort: kWh pro Stunde und Tag, mit Spanne. Mehrere Dachseiten mit eigener Leistung (kWp), Neigung und Richtung – die Richtung lässt sich mit dem Kompass des iPhones messen. Zeigt die besten Stunden für große Verbraucher.
 - **Abgleich mit der eigenen Anlage:** Momentaufnahmen aus der Wechselrichter-App eintragen – die App schlägt daraus eine Korrektur je Dachseite vor.
@@ -33,7 +34,7 @@ Alle Einstellungen (Heimatort, Orte, Solaranlage) bleiben im Browser des Geräts
 |---|---|
 | Prognose, Ensembles, Einstrahlung, Ortssuche | [Open-Meteo](https://open-meteo.com) (CC BY 4.0), u. a. mit Modellen des DWD (ICON) und des ECMWF |
 | Warnungen, Regen der nächsten 2 Stunden | [Deutscher Wetterdienst](https://www.dwd.de) über [Bright Sky](https://brightsky.dev) |
-| Regenradar | DWD-Kartendienst (`maps.dwd.de`, Ebene `Niederschlagsradar`) |
+| Regenradar | [Deutscher Wetterdienst](https://www.dwd.de) über [Bright Sky](https://brightsky.dev); Wolken und Sonne: [Open-Meteo](https://open-meteo.com) |
 | Karte, Postleitzahlen | © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende, angezeigt mit [Leaflet](https://leafletjs.com) (BSD-2, liegt in `vendor/leaflet/`) |
 
 Open-Meteo ist für nicht-kommerzielle Nutzung kostenlos.

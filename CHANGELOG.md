@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.5.0 – 31.12.2026
+**Neu**
+- **Nächste 24 Stunden als Kurve:** Die Temperatur siehst du jetzt als Linie, mit Wettersymbolen darüber und dem Niederschlag als Balken darunter. Darüber steht, wann es am wärmsten und am kältesten wird. Antippen zeigt die Werte jeder Stunde.
+- **Sonnenstunden je Tag:** In der Übersicht der nächsten Tage zeigt ein gelber Balken, wie viele Stunden Sonne zu erwarten sind. Ein voller Balken heißt Sonne von Aufgang bis Untergang. In der Tagesansicht steht dazu, wie viele Stunden möglich wären.
+- **Regenradar in neuen Farben:** Die Karte ist grau und ruhig. Regen ist blau, je dunkler desto stärker, Starkregen lila bis rot. Dazu kommen Wolken in Grau und Sonne in Gelb, je kräftiger desto mehr Sonne. Beides lässt sich ausblenden.
+- **Radar lädt viel schneller:** Die App holt nur noch den sichtbaren Kartenausschnitt, und alle Zeitpunkte auf einmal. Die Animation läuft jetzt in 5-Minuten-Schritten.
+
+**Behoben**
+- **Regen in den nächsten 2 Stunden:** Die Zeile auf der Startseite nutzt jetzt wirklich das Radar des Deutschen Wetterdienstes. Seit 0.4.0 kamen die Werte wegen eines Fehlers immer aus dem Wettermodell.
+
 ## 0.4.2 – 31.12.2026
 **Behoben**
 - **Postleitzahl suchen:** Eine fünfstellige Postleitzahl findet jetzt immer den Ort in Deutschland, nicht mehr Orte in den USA oder in Frankreich. Auch bisher unbekannte Postleitzahlen wie 10115 (Berlin) funktionieren. Orte im Ausland findest du weiterhin über den Namen.

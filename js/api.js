@@ -2,7 +2,6 @@
 // - Open-Meteo (open-meteo.com): Prognose, Ensembles, Einstrahlung, Ortssuche – CC BY 4.0
 // - Bright Sky (brightsky.dev): amtliche Warnungen und Radarwerte des Deutschen Wetterdienstes
 // - OpenStreetMap (nominatim.openstreetmap.org): deutsche Postleitzahlen – ODbL
-// - DWD-Kartendienst (maps.dwd.de): Niederschlagsradar mit Vorhersage
 
 const FC = 'https://api.open-meteo.com/v1/forecast';
 const ENS = 'https://ensemble-api.open-meteo.com/v1/ensemble';
@@ -10,7 +9,6 @@ const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
 const PLZ = 'https://nominatim.openstreetmap.org/search';
 const ALERTS = 'https://api.brightsky.dev/alerts';
 const RAIN = 'https://api.brightsky.dev/radar';
-export const RADAR_WMS = 'https://maps.dwd.de/geoserver/ows';
 
 export const ENS_MODEL = 'ecmwf_ifs025'; // ECMWF-Ensemble: 51 Läufe, 15 Tage
 
@@ -96,10 +94,16 @@ export async function fetchAlerts(p) {
   return { alerts: j.alerts || [], area: j.location ? j.location.name : '' };
 }
 
+// Zeitraum für Radarabfragen. Immer angeben: Ohne ihn liefert Bright Sky nur 1 Stunde Vorhersage statt 2.
+const radarSpan = (back) => {
+  const iso = (min) => new Date(Date.now() + min * 60e3).toISOString().slice(0, 16) + 'Z';
+  return { date: iso(-back), last_date: iso(125) };
+};
+
 // Regen am Ort aus dem DWD-Radar: 5-Minuten-Werte, letzte Messungen und 2 Stunden Vorhersage (Raster 1 km).
 // Liefert { to: [Ende der 5 Minuten in ms], mm: [...] } oder null (außerhalb der Radarabdeckung).
 export async function fetchRain(p) {
-  const j = await getJSON(RAIN + '?' + qs({ lat: p.lat.toFixed(4), lon: p.lon.toFixed(4), distance: 2000, format: 'plain' }), 8000);
+  const j = await getJSON(RAIN + '?' + qs({ lat: p.lat.toFixed(4), lon: p.lon.toFixed(4), distance: 2000, format: 'plain', ...radarSpan(15) }), 8000);
   const pos = j.latlon_position;
   if (!j.radar || !j.radar.length || !pos) return null;
   const cx = Math.round(pos.x), cy = Math.round(pos.y);
@@ -115,6 +119,39 @@ export async function fetchRain(p) {
     mm.push(v.length ? v.reduce((a, n) => a + n, 0) / v.length / 100 : null); // geliefert in 0,01 mm
   });
   return { to, mm };
+}
+
+// Radarwerte für einen Ausschnitt des DWD-Rasters ({ top, left, bottom, right } in Feldern zu 1 km):
+// { packed, frames: [{ t, fc: Vorhersage?, data: base64 }] }, alle 5 Minuten, 1 Stunde zurück bis 2 Stunden voraus
+export async function fetchRadar(a) {
+  const packed = typeof DecompressionStream !== 'undefined'; // fehlt auf sehr alten Geräten, dann ungepackt laden
+  const j = await getJSON(RAIN + `?bbox=${a.top},${a.left},${a.bottom},${a.right}&` + qs({ format: packed ? 'compressed' : 'bytes', ...radarSpan(65) }), 20000);
+  if (!j.radar || !j.radar.length) throw new Error('Keine Radardaten');
+  return { packed, frames: j.radar.map((r) => {
+    const t = Date.parse(r.timestamp), base = Date.parse(String(r.source).split('::')[2]);
+    return { t, fc: t > base, data: r.precipitation_5 };
+  }) };
+}
+
+// Bewölkung und direkte Sonne aus dem Wettermodell für viele Punkte auf einmal (Raster für die Radarkarte).
+// g: { south, north, west, east, nx, ny }. Reihenfolge der Punkte: zeilenweise ab Nordwest.
+// Jeder Punkt zählt bei Open-Meteo als eine Abfrage (frei: 600 je Minute, 10.000 am Tag) – Raster klein halten.
+export async function fetchSky(g) {
+  const la = [], lo = [];
+  for (let y = 0; y < g.ny; y++) for (let x = 0; x < g.nx; x++) {
+    la.push((g.north - (g.north - g.south) * y / (g.ny - 1)).toFixed(2));
+    lo.push((g.west + (g.east - g.west) * x / (g.nx - 1)).toFixed(2));
+  }
+  const j = await getJSON(FC + '?latitude=' + la.join(',') + '&longitude=' + lo.join(',') + '&' + qs({
+    hourly: 'cloud_cover_low,cloud_cover_mid,cloud_cover_high,direct_radiation,terrestrial_radiation',
+    past_hours: 2, forecast_hours: 5, timezone: 'UTC',
+  }));
+  const pick = (k) => j.map((p) => p.hourly[k]);
+  return {
+    ...g, times: j[0].hourly.time.map((t) => Date.parse(t + 'Z')),
+    low: pick('cloud_cover_low'), mid: pick('cloud_cover_mid'), high: pick('cloud_cover_high'),
+    sun: pick('direct_radiation'), top: pick('terrestrial_radiation'),
+  };
 }
 
 export async function searchPlaces(q) {
