@@ -26,6 +26,7 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
 | `js/charts.js` | SVG-Diagramme ohne Bibliothek (Linie, Fläche mit Band, Balken), Antippen zeigt Werte |
 | `js/radar.js` | Leaflet-Karte + DWD-Radarbilder (ein Bild pro Zeitpunkt für ganz Deutschland) |
 | `js/snapshot.js` | Eingabefenster für die Momentaufnahme (Watt je Dachseite aus der Wechselrichter-App) |
+| `js/yield.js` | Tagesvergleich: Prognose je Tag merken, Ertrag eintragen, Abweichung |
 | `js/compass.js` | Richtung einer Dachseite mit dem Handykompass messen (iPhone: `webkitCompassHeading`, Erlaubnis per `DeviceOrientationEvent.requestPermission()` direkt im Fingertipp; Android: `deviceorientationabsolute`) |
 | `sw.js` | Service Worker: App-Dateien offline (nur unter https registriert, also nicht beim lokalen Test) |
 | `tools/server.js` | Testserver ohne Zusatzpakete (auch alte Node-Versionen), Port 8010 |
@@ -40,7 +41,10 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
   current: 'home' | '<place-id>',
   pv: { loss: 14,
         sides: [{ id, name, kwp, tilt, azimuth, corr }],   // azimuth als Kompass: 90 Ost, 180 Süd, 270 West; corr = Korrektur in % (Vorgabe 100)
-        snaps: [{ at, t, m: { sideId: W }, f: { sideId: W } }] } }   // Momentaufnahmen: gemessen / erwartet ohne Korrektur
+        snaps: [{ at, t, m: { sideId: W }, f: { sideId: W },   // Momentaufnahmen: gemessen / erwartet ohne Korrektur
+                 c: { sideId: [kwp, tilt, azimuth] }, loss }],     // Anlagendaten bei der Aufnahme
+        days: [{ d, f, lo, hi, t, m }] },                  // Tagesvergleich: Prognose (kWh), Spanne, Ortszeit der Prognose, gemessen oder null
+  backup: { at, key, snooze } }   // letzte Sicherung, Prüfsumme des Inhalts, nicht erinnern bis
 ```
 
 ## Fachliches – wichtig beim Weiterbauen
@@ -51,7 +55,11 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
 - **Mehrere Dachseiten:** Open-Meteo nimmt nur eine Neigung/Richtung pro Anfrage → eine Anfrage pro Seite (normal + Ensemble).
 - **PV-Formel:** `kWp × GTI/1000 × (1 − Verluste) × Temperaturfaktor × Schwachlichtfaktor × Korrektur` (−0,37 %/°C über 25 °C Modultemperatur, Modultemperatur ≈ Luft + GTI × 0,031; Kältegewinn nur anteilig bis 400 W/m²; Schwachlicht `1 + 0,03 · ln(GTI/1000)`; unter 0,5 % der kWp = 0).
 - **Streulicht (seit 0.3.0):** Open-Meteos GTI rechnet Streulicht gleichmäßig über den Himmel (isotrop) – Nordseiten bekommen dann fast so viel wie Südseiten. `anisoGti()` in `solar.js` verteilt es nach Hay-Davies um, nur aus Open-Meteos Werten (GHI, DHI, direkt waagerecht, DNI; Rb = direkter Anteil auf der Fläche / direkt waagerecht). Ensemble-Läufe werden mit dem Verhältnis aus der normalen Prognose umgerechnet.
-- **Momentaufnahmen:** Der Nutzer trägt die Watt je Dachseite aus der Wechselrichter-App ein; gespeichert wird dazu die erwartete Leistung ohne Korrektur (`sideKwAt`, zwischen den Stundenmitten gemittelt). `suggestCorrections`: Median des Verhältnisses jeder Seite zu den anderen derselben Aufnahme × Median des Gesamtverhältnisses; Vorschlag ab 3 Aufnahmen, gerundet auf 5 %, 10–150 %.
+- **Momentaufnahmen:** Der Nutzer trägt die Watt je Dachseite aus der Wechselrichter-App ein; gespeichert wird dazu die erwartete Leistung ohne Korrektur (`sideKwAt`, zwischen den Stundenmitten gemittelt). `suggestCorrections`: Median des Verhältnisses jeder Seite zu den anderen derselben Aufnahme × Median des Gesamtverhältnisses; Vorschlag ab 3 Aufnahmen, gerundet auf 5 %, 10–150 %. Seit 0.4.0 merkt sich jede Aufnahme die Anlagendaten (`c`, `loss`); `snapForecast` rechnet geänderte kWp/Verluste um und lässt Seiten mit geänderter Neigung (> 3°) oder Richtung (> 5°) weg. Aufnahmen nur mit passender Prognose (`solarKey`).
+- **Tagesvergleich:** `noteForecast` merkt bei jedem Laden die Prognose für heute und 3 Tage; ab 8 Uhr des Tages bleibt sie stehen. Erst nach 10 Uhr entstandene Prognosen (`isLate`) zählen nicht in der Gesamtwertung.
+- **Regen 2 Stunden:** `rainSoon` in `wx.js`, zuerst aus dem DWD-Radar über Bright Sky `/radar` (`fetchRain`: 5-Minuten-Werte in 0,01 mm, 1-km-Raster, 2 h Vorhersage, nur Deutschland und Umgebung, sonst HTTP 404), ersatzweise aus Open-Meteos `minutely_15`. Alle Werte gelten für die Zeit davor. Reichen sie nicht mehr 80 Minuten weit, entfällt die Zeile.
+- **Neuzeichnen:** `render()` ohne `true` überschreibt nie Einstellungen oder begonnene Eingaben und behält Scrollstelle und aufgeklappte `<details>` (Schlüssel `data-keep`). Nach eigenen Änderungen `render(true)`.
+- **Speichern:** `persist()` liefert `false`, wenn das Gerät nicht speichert, und zeigt dann `#savewarn`.
 - **Ensemble:** `ecmwf_ifs025`, 51 Läufe, 15 Tage (letzter Tag teils leer). Zuverlässigkeit: Spanne (10.–90. Perzentil) der Höchsttemperatur und Anteil der Läufe mit ≥ 1 mm Regen (`summarizeEnsemble`).
 - **Radar:** WMS `https://maps.dwd.de/geoserver/ows`, Ebene `dwd:Niederschlagsradar`, Parameter `time` (5-Minuten-Raster, ca. 2 h Vorhersage). Der Server ist **langsam** (Einzelbilder 3–40 s, `GetCapabilities` > 20 s) – deshalb rechnet die App die Zeitpunkte selbst (letzte Messung ≈ jetzt − 10 min) und lädt die Bilder im Hintergrund. Farbskala siehe Legende im DWD (`GetLegendGraphic`).
 - **Cache:** Prognose gilt 15 min als frisch; ab 3 h wird „Stand“ hervorgehoben. Ändert sich die Solaranlage oder der Heimatort, wird neu geladen (`solarKey`).

@@ -8,7 +8,7 @@ const CACHE = 'sonnenfenster.cache.';
 export const SCHEMA = 1;
 
 export function defaults() {
-  return { schema: SCHEMA, home: null, places: [], current: 'home', pv: { sides: [], loss: 14, snaps: [] } };
+  return { schema: SCHEMA, home: null, places: [], current: 'home', pv: { sides: [], loss: 14, snaps: [], days: [] }, backup: { at: null, key: '', snooze: 0 } };
 }
 
 const num = (v, lo, hi, dflt) => {
@@ -42,7 +42,10 @@ function normSide(s, i) {
 
 // Momentaufnahme: at = Zeitpunkt (ms), t = Ortszeit als Text, m = gemessene Watt je Dachseite,
 // f = erwartete Watt je Dachseite ohne Korrektur (seit 0.3.0)
-function normSnap(x) {
+// c = Dachseiten, wie sie bei der Aufnahme eingetragen waren ([kWp, Neigung, Richtung]), loss = Verluste (seit 0.4.0).
+//     Damit bleibt der Vergleich richtig, wenn die Anlage später geändert wird (siehe snapForecast in solar.js).
+//     Aufnahmen aus 0.3.x haben das nicht; für sie gelten die Werte, die beim ersten Lesen eingetragen sind.
+function normSnap(x, sides, loss) {
   if (!x || typeof x !== 'object') return null;
   const at = Number(x.at);
   if (!Number.isFinite(at)) return null;
@@ -56,7 +59,23 @@ function normSnap(x) {
     }
     return r;
   };
-  return { at, t: String(x.t || '').slice(0, 16), m: watts(x.m), f: watts(x.f) };
+  const m = watts(x.m), f = watts(x.f), c = {};
+  Object.keys(f).forEach((id) => {
+    const old = x.c && x.c[id];
+    const side = sides.find((s) => s.id === id);
+    if (Array.isArray(old) && old.length === 3 && old.every(Number.isFinite)) c[id] = old;
+    else if (side) c[id] = [side.kwp, side.tilt, side.azimuth];
+  });
+  return { at, t: String(x.t || '').slice(0, 16), m, f, c, loss: num(x.loss, 0, 50, loss) };
+}
+
+// Tagesvergleich (seit 0.4.0), Aufbau siehe yield.js. Prognosen ohne eingetragenen Ertrag verfallen nach 14 Tagen.
+function normDay(x) {
+  if (!x || typeof x !== 'object' || !/^\d{4}-\d\d-\d\d$/.test(x.d)) return null;
+  const v = (n) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null);
+  const r = { d: x.d, f: v(x.f), lo: v(x.lo), hi: v(x.hi), t: String(x.t || '').slice(0, 16), m: v(x.m) };
+  if (r.m === null && (r.f === null || Date.parse(r.d) < Date.now() - 14 * 864e5)) return null;
+  return r;
 }
 
 export function normalize(s) {
@@ -69,30 +88,42 @@ export function normalize(s) {
   const sides = (Array.isArray(pv.sides) ? pv.sides : []).map(normSide).filter(Boolean);
   let current = String(s.current || 'home');
   if (current !== 'home' && !places.some((p) => p.id === current)) current = 'home';
-  const snaps = (Array.isArray(pv.snaps) ? pv.snaps : []).map(normSnap).filter(Boolean).sort((a, b) => a.at - b.at).slice(-40);
-  return { schema: SCHEMA, home, places, current, pv: { sides, loss: num(pv.loss, 0, 50, 14), snaps } };
+  const loss = num(pv.loss, 0, 50, 14);
+  const snaps = (Array.isArray(pv.snaps) ? pv.snaps : []).map((x) => normSnap(x, sides, loss)).filter(Boolean).sort((a, b) => a.at - b.at).slice(-40);
+  const days = (Array.isArray(pv.days) ? pv.days : []).map(normDay).filter(Boolean).sort((a, b) => a.d.localeCompare(b.d)).slice(-400);
+  // Letzte Sicherung (seit 0.4.0): at = Zeitpunkt, key = Prüfsumme des Inhalts, snooze = bis dahin nicht erinnern
+  const b = s.backup && typeof s.backup === 'object' ? s.backup : {};
+  const backup = { at: Number.isFinite(b.at) && b.at > 0 ? b.at : null, key: String(b.key || '').slice(0, 20), snooze: num(b.snooze, 0, 1e15, 0) };
+  return { schema: SCHEMA, home, places, current, pv: { sides, loss, snaps, days }, backup };
 }
 
 export function load() {
   try { return normalize(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return defaults(); }
 }
 
+// Liefert false, wenn das Gerät das Speichern verweigert (Speicher voll oder gesperrt).
 export function save(s) {
-  localStorage.setItem(KEY, JSON.stringify(normalize(s)));
+  const text = JSON.stringify(normalize(s));
+  try { localStorage.setItem(KEY, text); return true; } catch (e) { /* unten noch einmal mit mehr Platz */ }
+  // Die Einstellungen sind wichtiger als zwischengespeicherte Prognosen: Platz schaffen, noch einmal versuchen
+  try { dropCaches(null); localStorage.setItem(KEY, text); return true; } catch (e) { return false; }
 }
 
 // ---- Zwischenspeicher der Prognosen (für Offline und schnellen Start) ----
+const mem = {}; // Ersatz im Arbeitsspeicher, wenn das Gerät nichts speichern lässt
+
 export function getCache(id) {
+  if (mem[id]) return mem[id];
   try { return JSON.parse(localStorage.getItem(CACHE + id)); } catch (e) { return null; }
 }
 
 export function setCache(id, data) {
   try {
     localStorage.setItem(CACHE + id, JSON.stringify(data));
+    delete mem[id];
   } catch (e) {
     // Speicher voll: alte Prognosen anderer Orte wegwerfen und noch einmal versuchen
-    dropCaches(id);
-    try { localStorage.setItem(CACHE + id, JSON.stringify(data)); } catch (e2) { /* dann eben ohne */ }
+    try { dropCaches(id); localStorage.setItem(CACHE + id, JSON.stringify(data)); delete mem[id]; } catch (e2) { mem[id] = data; }
   }
 }
 
@@ -103,6 +134,27 @@ export function dropCaches(keepId) {
 }
 
 // ---- Sicherung als Datei ----
+// Prüfsumme über alles, was in eine Sicherung gehört und was der Nutzer selbst eingetragen hat.
+// Automatisch gemerkte Prognosen ohne Ertrag zählen nicht, sonst wäre jeden Tag „etwas geändert“.
+export function backupKey(s) {
+  const n = normalize(s);
+  const text = JSON.stringify([n.home, n.places, n.pv.sides, n.pv.loss, n.pv.snaps, n.pv.days.filter((x) => x.m !== null)]);
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+const REMIND_MS = 30 * 864e5;
+
+// Stand der Sicherung: at (oder null), changed = seitdem geändert, due = jetzt daran erinnern
+export function backupState(s) {
+  const b = s.backup;
+  const has = s.pv.sides.length > 0;
+  const changed = b.key !== backupKey(s);
+  const due = has && changed && Date.now() > b.snooze && (!b.at || Date.now() - b.at > REMIND_MS);
+  return { at: b.at, changed, due };
+}
+
 export function backupText(s) {
   return JSON.stringify({ app: 'sonnenfenster', schema: SCHEMA, saved: new Date().toISOString(), settings: normalize(s) }, null, 2);
 }
@@ -111,5 +163,8 @@ export function parseBackup(text) {
   let j;
   try { j = JSON.parse(text); } catch (e) { throw new Error('Die Datei ist keine Sonnenfenster-Sicherung (kein gültiges Format).'); }
   if (!j || j.app !== 'sonnenfenster' || !j.settings) throw new Error('Die Datei ist keine Sonnenfenster-Sicherung.');
-  return normalize(j.settings);
+  const s = normalize(j.settings);
+  // Was gerade aus einer Sicherung kommt, ist gesichert – mit dem Datum der Datei
+  s.backup = { at: Date.parse(j.saved) || Date.now(), key: backupKey(s), snooze: 0 };
+  return s;
 }
