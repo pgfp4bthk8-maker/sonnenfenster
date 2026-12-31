@@ -1,5 +1,25 @@
 # Änderungen
 
+## 0.4.0 – 31.12.2026
+**Neu**
+- **Regen in den nächsten 2 Stunden:** Oben auf der Startseite steht jetzt z. B. „Regen ab ca. 15:30 Uhr, etwa 1 mm“ oder „Die nächsten 2 Stunden voraussichtlich trocken“. In Deutschland kommt die Angabe aus dem Radar des Deutschen Wetterdienstes, sonst aus dem Wettermodell. Ein Tipp darauf öffnet das Radar.
+- **Prognose und Ertrag vergleichen:** Auf der Seite *Solar* kannst du abends den Tagesertrag aus deiner Wechselrichter-App eintragen. Die App zeigt für jeden Tag Prognose, Ertrag und Abweichung. Verglichen wird mit der letzten Prognose vor 8 Uhr, denn abends wäre die Vorhersage geschönt.
+- **Erinnerung an die Sicherung:** Unter *Mehr* steht, wann du zuletzt gesichert hast. Hast du seitdem etwas geändert und ist die Sicherung über 30 Tage alt, erinnert dich die Seite *Solar* daran.
+
+**Einfacher zu bedienen**
+- Kürzere Seiten: Die Listen zeigen zuerst 7 Tage, der Rest kommt auf Tipp. Erklärungen und Dachseiten sind eingeklappt.
+- *Solar:* Ein Tipp auf „Heute“ oder „Morgen“ wechselt das Diagramm darunter. Nach Sonnenuntergang steht es von selbst auf morgen.
+- *Tagesseite:* Mit den Knöpfen oben blätterst du zum vorigen oder nächsten Tag. Zurück in der Übersicht landest du wieder an derselben Stelle.
+- Ein Tipp auf den Reiter der offenen Seite springt nach oben.
+
+**Behoben**
+- Beim Zurückkommen aus einer anderen App springt die Seite nicht mehr nach oben, und angefangene Eingaben bleiben stehen.
+- Lässt das Gerät kein Speichern zu (Speicher voll oder gesperrt), sagt die App das jetzt deutlich.
+- Der Korrekturvorschlag stimmt auch dann, wenn du die Anlage nach einer Momentaufnahme änderst: Neue Leistung oder Verluste werden umgerechnet. Aufnahmen mit anderer Neigung oder Richtung zählen nicht mehr mit. **Hast du die Anlage schon vor diesem Update geändert, lösche die älteren Aufnahmen bitte von Hand** – das kann die App nachträglich nicht erkennen.
+- Ein versehentlich geleertes Zahlenfeld setzt den Wert nicht mehr auf 0.
+- Ohne Internet am nächsten Tag heißt der gestrige Tag nicht mehr „Heute“.
+- Tagesseite: Der Regen kurz vor Mitternacht steht jetzt am richtigen Tag.
+
 ## 0.3.1 – 08.12.2026
 - **Warnungen eingeklappt:** Gibt es mehrere Warnungen des Wetterdienstes, zeigt die Startseite nur noch eine Zeile, z. B. „⚠️ 5 Warnungen: Glätte, Sturmböen, Frost“, mit der höchsten Warnstufe. Ein Tipp klappt die einzelnen Warnungen auf. Die schwerste Warnung steht oben.
 

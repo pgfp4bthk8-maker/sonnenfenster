@@ -83,6 +83,44 @@ export function addDays(date, n) {
 export const hhmm = (iso) => iso.slice(11, 16);
 export const hour = (iso) => Number(iso.slice(11, 13));
 
+// ---- Regen in den nächsten 2 Stunden ----
+// Zuerst aus dem DWD-Radar (radar = { to, mm }, 5 Minuten je Wert), sonst aus dem Wettermodell
+// (f.minutely_15, 15 Minuten je Wert). Alle Werte gelten für die Zeit DAVOR (13:15 = bis 13:15 Uhr).
+// Liefert { wet, text } oder null, wenn die Werte fehlen oder nicht mehr weit genug reichen (alte Prognose).
+const MIN = 60e3;
+export function rainSoon(f, radar, nowIso) {
+  const ms = (t) => Date.parse(t.slice(0, 16) + 'Z'); // Ortszeit, als wäre sie UTC – nur zum Rechnen
+  const now = ms(nowIso), q = f.minutely_15;
+  const model = q && q.time && q.precipitation
+    ? q.time.map((t, i) => ({ to: ms(t), from: ms(t) - 15 * MIN, mm: q.precipitation[i], snow: q.snowfall ? q.snowfall[i] || 0 : 0 })) : [];
+  const off = (f.utc_offset_seconds || 0) * 1000;
+  const seen = radar && radar.to ? radar.to.map((t, i) => ({ to: t + off, from: t + off - 5 * MIN, mm: radar.mm[i] })) : [];
+  // Teilstück ab jetzt, höchstens 2 Stunden; ohne Lücken und mindestens 80 Minuten weit
+  const cut = (all) => {
+    const s = all.filter((x) => x.to > now && x.from < now + 120 * MIN);
+    return s.length && s.every((x) => Number.isFinite(x.mm)) && s[0].from <= now && s[s.length - 1].to >= now + 80 * MIN ? s : null;
+  };
+  const near = cut(model), slots = cut(seen) || near;
+  if (!slots) return null;
+  // Spürbarer Regen: ab etwa 0,4 mm pro Stunde
+  const wet = slots.map((x) => x.mm / (x.to - x.from) * 60 * MIN >= 0.36);
+  const span = slots[slots.length - 1].to - now >= 105 * MIN ? '2 Stunden' : '90 Minuten';
+  const a = wet.indexOf(true), z = wet.lastIndexOf(true);
+  if (a < 0) return { wet: false, text: `Die nächsten ${span} voraussichtlich trocken` };
+  const clock = (t) => new Date(t).toISOString().slice(11, 16);
+  const amount = mm(slots.reduce((n, x) => n + x.mm, 0));
+  // Regen oder Schnee sagt nur das Modell (0,7 cm Schnee = 1 mm Wasser); rechnet es trocken, entscheidet die Temperatur
+  const water = near ? near.reduce((n, x) => n + x.mm, 0) : 0, temp = f.current ? f.current.temperature_2m : 10;
+  const share = water >= 0.1 ? near.reduce((n, x) => n + x.snow / 0.7, 0) / water : temp <= 0 ? 1 : temp <= 1.5 ? 0.5 : 0;
+  const what = share > 0.8 ? 'Schnee' : share > 0.2 ? 'Schneeregen' : 'Regen';
+  const last = z === slots.length - 1;
+  const dry = slots.slice(a, z + 1).filter((x, i) => !wet[a + i]).reduce((n, x) => n + x.to - x.from, 0);
+  let text;
+  if (a > 0) text = last ? `${what} ab ca. ${clock(slots[a].from)} Uhr` : `${what} ca. ${clock(slots[a].from)}–${clock(slots[z].to)} Uhr`;
+  else text = last ? `${what} in den nächsten ${span}` : `${what} bis ca. ${clock(slots[z].to)} Uhr`;
+  return { wet: true, text: `${text}${dry >= 10 * MIN ? ' mit Pausen' : ''}, etwa ${amount}\u00a0mm` }; // geschütztes Leerzeichen
+}
+
 // "Stand: heute 9:40" – für den Zeitstempel der geladenen Prognose (Gerätezeit)
 export function standText(ms) {
   if (!ms) return '';

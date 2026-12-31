@@ -184,6 +184,22 @@ const median = (a) => {
   return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : null;
 };
 
+// Erwartete Watt einer Dachseite aus einer Aufnahme, passend zur heute eingetragenen Anlage.
+// - Leistung (kWp) oder Verluste geändert: Beides geht als einfacher Faktor ein, also umrechnen.
+// - Neigung oder Richtung spürbar geändert: Lässt sich nicht umrechnen (das Wetter von damals fehlt) -> null.
+//   Kleine Abweichungen, etwa durch erneutes Messen mit dem Kompass, spielen keine Rolle.
+export function snapForecast(sn, side, lossPct) {
+  const f = sn.f[side.id];
+  if (!Number.isFinite(f)) return null;
+  const c = sn.c && sn.c[side.id];
+  if (!c) return f;
+  const turn = Math.abs(((side.azimuth - c[2] + 540) % 360) - 180);
+  if (Math.abs(side.tilt - c[1]) > 3 || (turn > 5 && Math.max(side.tilt, c[1]) > 3)) return null;
+  if (!(c[0] > 0)) return null;
+  const l0 = Number.isFinite(sn.loss) ? sn.loss : lossPct;
+  return f * (side.kwp / c[0]) * ((100 - lossPct) / (100 - l0));
+}
+
 /**
  * Korrekturvorschlag je Dachseite aus den Momentaufnahmen.
  * Jede Aufnahme: m = gemessene Watt je Seite, f = erwartete Watt je Seite (ohne Korrektur).
@@ -192,18 +208,20 @@ const median = (a) => {
  *   (ist die Wetterprognose daneben, trifft das alle Seiten gleich)
  * - gesamt: wie die ganze Anlage im Mittel (Median) zur Prognose steht
  */
-export function suggestCorrections(snaps, sides) {
+export function suggestCorrections(snaps, sides, lossPct) {
   const rel = {};
   sides.forEach((s) => { rel[s.id] = []; });
   const level = [];
   (snaps || []).forEach((sn) => {
-    const ok = sides.map((s) => s.id).filter((id) => Number.isFinite(sn.m[id]) && sn.f[id] >= 30);
+    const exp = {};
+    sides.forEach((s) => { exp[s.id] = snapForecast(sn, s, lossPct); });
+    const ok = sides.map((s) => s.id).filter((id) => Number.isFinite(sn.m[id]) && exp[id] !== null && exp[id] >= 30);
     if (!ok.length) return;
-    const M = ok.reduce((a, id) => a + sn.m[id], 0), F = ok.reduce((a, id) => a + sn.f[id], 0);
+    const M = ok.reduce((a, id) => a + sn.m[id], 0), F = ok.reduce((a, id) => a + exp[id], 0);
     if (M <= 0) return; // Anlage aus oder Schnee: keine brauchbare Aufnahme
     const R = M / F;
     level.push(R);
-    ok.forEach((id) => rel[id].push(sn.m[id] / sn.f[id] / R));
+    ok.forEach((id) => rel[id].push(sn.m[id] / exp[id] / R));
   });
   const lv = median(level);
   return {

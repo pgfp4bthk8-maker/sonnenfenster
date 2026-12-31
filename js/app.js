@@ -3,17 +3,18 @@
 
 import * as store from './store.js';
 import * as api from './api.js';
-import { computeSolar, bestWindow, solarKey, dayOf, sideKwAt, suggestCorrections, SNAP_MIN, SNAP_GOOD } from './solar.js';
+import { computeSolar, bestWindow, solarKey, dayOf, sideKwAt, suggestCorrections, snapForecast, SNAP_MIN, SNAP_GOOD } from './solar.js';
 import { timeChart } from './charts.js';
 import { mountRadar } from './radar.js';
 import { openCompass, dirName } from './compass.js';
 import { openSnapshot } from './snapshot.js';
+import { noteForecast, setYield, yieldStats, isLate, openYield } from './yield.js';
 import {
   wxText, wxIcon, fmt, deg, kwh, mm, windDir, localNow, dayShort, dayLong, dateShort, addDays, hhmm, hour,
-  standText, summarizeEnsemble, confHtml, LEVEL_TEXT,
+  standText, summarizeEnsemble, confHtml, LEVEL_TEXT, rainSoon,
 } from './wx.js';
 
-export const APP_VERSION = '0.3.1';
+export const APP_VERSION = '0.4.0';
 const FRESH_MS = 15 * 60e3;   // so lange gilt eine Prognose als frisch
 const OLD_MS = 3 * 3600e3;    // ab hier wird der Zeitstempel hervorgehoben
 
@@ -56,9 +57,11 @@ async function refresh(p, force = false) {
   const old = store.getCache(p.id);
   if (!force && !isStale(old)) return;
   loading[p.id] = true;
+  // Schlüssel VOR dem Laden merken: Ändert sich die Anlage währenddessen, passt das Ergebnis nicht mehr dazu
+  const key = p.id === 'home' ? solarKey(S) : null;
   render();
   try {
-    const [fc, ens, al] = await Promise.allSettled([api.fetchForecast(p), api.fetchEnsembleDaily(p), api.fetchAlerts(p)]);
+    const [fc, ens, al, rn] = await Promise.allSettled([api.fetchForecast(p), api.fetchEnsembleDaily(p), api.fetchAlerts(p), api.fetchRain(p)]);
     if (fc.status === 'rejected') throw fc.reason;
     let solar = null, solarError = null;
     if (p.id === 'home') {
@@ -71,17 +74,24 @@ async function refresh(p, force = false) {
       forecast: fc.value,
       ens: ens.status === 'fulfilled' ? summarizeEnsemble(ens.value) : null,
       alerts: al.status === 'fulfilled' ? al.value : null,
+      rain: rn.status === 'fulfilled' ? rn.value : null,
       solar: solar || (solarError && old && old.solar) || null,
       solarError,
-      solarKey: p.id === 'home' ? solarKey(S) : null,
+      // Solarabfrage misslungen: Die alte Solarprognose behält ihren alten Schlüssel und wird bald neu geladen
+      solarKey: solarError ? (old && old.solarKey) || null : key,
     };
     store.setCache(p.id, data);
+    if (solar && key === solarKey(S)) {
+      const days = noteForecast(S.pv.days, solar, localNow(solar.offset));
+      if (days) { S.pv.days = days; persist(); }
+    }
     delete errors[p.id];
   } catch (e) {
     errors[p.id] = (navigator.onLine === false || e instanceof TypeError) ? 'Keine Internetverbindung oder der Wetterdienst ist nicht erreichbar.' : (e.message || 'Unbekannter Fehler.');
   } finally {
     loading[p.id] = false;
     render();
+    if (key !== null && S.home && key !== solarKey(S)) refresh(S.home);
   }
 }
 
@@ -94,13 +104,21 @@ function dataFor(p) {
 
 // ---------------------------------------------------------------- Bausteine
 
+// Heutiges Datum am Ort. Nicht einfach der erste Tag der Prognose: Offline kann die von gestern sein.
+const todayOf = (f) => localNow(f.utc_offset_seconds).slice(0, 10);
+
+// Zustand der Bedienung, gilt bis zum Schließen der App
+const ui = { allDays: false, allPv: false, allYields: false, pvDay: null };
+const SHORT_LIST = 7; // so viele Tage zeigen die Listen zuerst
+const moreButton = (act, open, total, what, few = SHORT_LIST) => (total > few ? `<button class="btn secondary block" data-act="${act}" aria-expanded="${open}">${open ? 'Weniger zeigen' : `Alle ${total} ${what} zeigen`}</button>` : '');
+
 function topBar(p, d, opts = {}) {
   const age = d ? Date.now() - d.fetchedAt : 0;
   let stand = loading[p.id] ? 'Wird geladen …' : (d ? 'Stand: ' + standText(d.fetchedAt) : '');
   const old = d && age > OLD_MS && !loading[p.id];
   return `<header class="top">
-    <a class="place" href="#/orte" style="text-decoration:none;color:inherit">
-      <b>${p.id === 'home' ? '🏠 ' : '📍 '}${esc(opts.title || p.name)}</b>
+    <a class="place" ${opts.title ? '' : 'href="#/orte" aria-label="Ort wechseln"'} style="text-decoration:none;color:inherit">
+      <b>${p.id === 'home' ? '🏠 ' : '📍 '}${esc(opts.title || p.name)}${opts.title ? '' : ' <i aria-hidden="true">▾</i>'}</b>
       <span class="${old ? 'old' : ''}">${esc(stand)}${old ? ' – nicht mehr aktuell' : ''}</span>
     </a>
     <button class="iconbtn ${loading[p.id] ? 'spin' : ''}" data-act="refresh" aria-label="Neu laden"><span>↻</span></button>
@@ -154,17 +172,20 @@ document.addEventListener('toggle', (e) => {
   if (e.target && e.target.id === 'alerts-all') alertsOpen = e.target.open;
 }, true);
 
-function nowCard(f) {
+function nowCard(f, radar) {
   const c = f.current;
+  const i = Math.max(0, f.daily.time.indexOf(todayOf(f)));
+  const rain = rainSoon(f, radar, localNow(f.utc_offset_seconds));
   return `<section class="card now">
     <div class="big-ico" aria-hidden="true">${wxIcon(c.weather_code, c.is_day)}</div>
     <div class="temp num">${deg(c.temperature_2m)}</div>
     <div class="desc">${esc(wxText(c.weather_code))} · gefühlt ${deg(c.apparent_temperature)}</div>
+    ${rain ? `<a class="soon ${rain.wet ? 'wet' : ''}" href="#/radar"><span aria-hidden="true">${rain.wet ? '☔' : '🌂'}</span><span>${esc(rain.text)}</span><span class="go">Radar ›</span></a>` : ''}
     <div class="facts">
-      <span>↑ ${deg(f.daily.temperature_2m_max[0])} ↓ ${deg(f.daily.temperature_2m_min[0])}</span>
+      <span>↑ ${deg(f.daily.temperature_2m_max[i])} ↓ ${deg(f.daily.temperature_2m_min[i])}</span>
       <span>💨 ${fmt(c.wind_speed_10m)} km/h ${windDir(c.wind_direction_10m)}${c.wind_gusts_10m >= 40 ? `, Böen ${fmt(c.wind_gusts_10m)}` : ''}</span>
       <span>💧 ${fmt(c.relative_humidity_2m)} %</span>
-      <span>🌅 ${hhmm(f.daily.sunrise[0])} · 🌇 ${hhmm(f.daily.sunset[0])}</span>
+      <span>🌅 ${hhmm(f.daily.sunrise[i])} · 🌇 ${hhmm(f.daily.sunset[i])}</span>
     </div>
   </section>`;
 }
@@ -185,7 +206,7 @@ function hoursStrip(f) {
     </div>`;
   }
   return `<section class="card"><h2>Nächste 24 Stunden</h2><div class="hours">${s}</div>
-    <p class="small muted" style="margin:6px 0 0">Blaue Zahl: Wahrscheinlichkeit für Regen.</p></section>`;
+    <p class="small muted" style="margin:6px 0 0">Blaue Zahl: Wahrscheinlichkeit für Regen (%) oder erwartete Menge (mm).</p></section>`;
 }
 
 function daysList(f, ens, solar) {
@@ -195,10 +216,14 @@ function daysList(f, ens, solar) {
   const span = hi - lo || 1;
   const pvByDate = {};
   if (solar) solar.days.forEach((d) => { pvByDate[d.date] = d; });
-  const today = dl.time[0];
+  const today = todayOf(f);
+  const total = dl.time.filter((t) => t >= today).length;
+  let shownDays = 0;
   const rows = dl.time.map((date, i) => {
+    if (date < today || (!ui.allDays && shownDays >= SHORT_LIST)) return '';
     const tmin = dl.temperature_2m_min[i], tmax = dl.temperature_2m_max[i];
     if (!Number.isFinite(tmin) || !Number.isFinite(tmax)) return '';
+    shownDays++;
     const e = ens && ens[date];
     const pv = pvByDate[date];
     const rp = dl.precipitation_probability_max[i];
@@ -217,8 +242,9 @@ function daysList(f, ens, solar) {
       </span>
     </a></li>`;
   }).join('');
-  return `<section class="card"><h2>${dl.time.length} Tage</h2><ul class="days">${rows}</ul>
-    <p class="small muted" style="margin:8px 0 0">Punkte: wie sicher die Prognose ist (●●● sicher, ●●○ mittel, ●○○ unsicher). Sie zeigen, wie einig sich 51 Rechenläufe des europäischen Wettermodells sind.</p></section>`;
+  return `<section class="card"><h2>Die nächsten Tage</h2><ul class="days">${rows}</ul>
+    ${moreButton('alldays', ui.allDays, total, 'Tage')}
+    <p class="small muted" style="margin:10px 0 0">Punkte: wie sicher die Prognose ist (●●● sicher, ●●○ mittel, ●○○ unsicher). Sie zeigen, wie einig sich 51 Rechenläufe des europäischen Wettermodells sind.</p></section>`;
 }
 
 function solarSummary(d) {
@@ -231,22 +257,37 @@ function solarSummary(d) {
   if (!s) {
     return `<section class="card"><h2>🔆 Solar</h2><p class="muted" style="margin:0">${d.solarError ? 'Solarprognose konnte nicht geladen werden: ' + esc(d.solarError) : 'Wird beim nächsten Laden berechnet.'}</p></section>`;
   }
-  const f = d.forecast;
-  const today = f.daily.time[0], tomorrow = addDays(today, 1);
-  const nowIso = localNow(f.utc_offset_seconds);
   return `<section class="card"><h2>🔆 Solar <a class="more" href="#/solar">Details ›</a></h2>
-    ${pvTiles(s, today, tomorrow)}
-    ${bestHtml(s, today, tomorrow, nowIso)}
-    <div class="chart" id="pv-mini" style="margin-top:10px"></div>
+    ${solarPanel(d)}
   </section>`;
 }
 
-function pvTiles(s, today, tomorrow) {
-  const t = s.days.find((x) => x.date === today), m = s.days.find((x) => x.date === tomorrow);
-  const tile = (lbl, x) => `<div class="pv-tile"><div class="lbl">${lbl}</div>
-    <div class="val">${x ? kwh(x.kwh) : '–'} <small>kWh</small></div>
-    <div class="rng">${x && x.lo !== null ? `Spanne ${kwh(x.lo)}–${kwh(x.hi)}` : '&nbsp;'}</div></div>`;
-  return `<div class="pv-head">${tile('Heute', t)}${tile('Morgen', m)}</div>`;
+// Kacheln Heute/Morgen; die gewählte bestimmt das Diagramm darunter. Nach Sonnenuntergang zuerst morgen.
+function pvDay(d) {
+  const f = d.forecast, nowIso = localNow(f.utc_offset_seconds), today = nowIso.slice(0, 10);
+  const i = f.daily.time.indexOf(today);
+  const over = i >= 0 && nowIso >= f.daily.sunset[i];
+  const pick = ui.pvDay || (over ? 'morgen' : 'heute');
+  return { today, tomorrow: addDays(today, 1), nowIso, pick, date: pick === 'heute' ? today : addDays(today, 1) };
+}
+
+function solarPanel(d) {
+  const s = d.solar, t = pvDay(d);
+  const tile = (id, lbl, date) => {
+    const x = s.days.find((y) => y.date === date);
+    return `<button class="pv-tile" data-act="pvday" data-id="${id}" aria-pressed="${t.pick === id}"><span class="lbl">${lbl}</span>
+      <span class="val">${x ? kwh(x.kwh) : '–'} <small>kWh</small></span>
+      <span class="rng">${x && x.lo !== null ? `Spanne ${kwh(x.lo)}–${kwh(x.hi)}` : '&nbsp;'}</span></button>`;
+  };
+  return `<div class="pv-head">${tile('heute', 'Heute', t.today)}${tile('morgen', 'Morgen', t.tomorrow)}</div>
+    <p class="chart-cap" style="margin-top:12px">Ertrag je Stunde ${t.pick} in kWh, hell: Spanne der Rechenläufe</p>
+    <div class="chart" id="pv-chart"></div>
+    ${bestHtml(s, t.today, t.tomorrow, t.nowIso)}`;
+}
+
+function mountSolarPanel(d, height) {
+  const t = pvDay(d);
+  mountSolarChart(document.getElementById('pv-chart'), d.solar, t.date, t.nowIso, height);
 }
 
 function bestDayHtml(s, date, nowIso) {
@@ -304,7 +345,7 @@ function mountSolarChart(el, s, date, nowIso, height = 140) {
 
 function sourcesFooter() {
   return `<footer class="src">Wetterdaten: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0) ·
-    Warnungen: <a href="https://www.dwd.de" target="_blank" rel="noopener">DWD</a> über <a href="https://brightsky.dev" target="_blank" rel="noopener">Bright Sky</a><br>Sonnenfenster ${APP_VERSION}</footer>`;
+    Warnungen und Radar: <a href="https://www.dwd.de" target="_blank" rel="noopener">DWD</a> über <a href="https://brightsky.dev" target="_blank" rel="noopener">Bright Sky</a><br>Sonnenfenster ${APP_VERSION}</footer>`;
 }
 
 // ---------------------------------------------------------------- Ansichten
@@ -331,9 +372,9 @@ function viewStart() {
   const f = d.forecast;
   const home = p.id === 'home';
   return {
-    html: topBar(p, d) + alertsHtml(d) + nowCard(f) + (home ? solarSummary(d) : '') + hoursStrip(f) + daysList(f, d.ens, home ? d.solar : null) + sourcesFooter(),
+    html: topBar(p, d) + alertsHtml(d) + nowCard(f, d.rain) + (home ? solarSummary(d) : '') + hoursStrip(f) + daysList(f, d.ens, home ? d.solar : null) + sourcesFooter(),
     after: () => {
-      if (home && d.solar) mountSolarChart(document.getElementById('pv-mini'), d.solar, f.daily.time[0], localNow(f.utc_offset_seconds), 110);
+      if (home && d.solar) mountSolarPanel(d, 110);
     },
   };
 }
@@ -345,7 +386,13 @@ function viewDay(date) {
   const f = d.forecast, dl = f.daily;
   const i = dl.time.indexOf(date);
   if (i < 0) return { html: `<a class="back" href="#/">‹ Zurück</a><p class="notice">Für diesen Tag gibt es keine Prognose mehr.</p>` };
-  const today = dl.time[0];
+  const today = todayOf(f);
+  // Blättern: voriger und nächster Tag, soweit es eine Prognose gibt
+  const step = (k, sign) => {
+    const t = dl.time[k];
+    return t && t >= today && Number.isFinite(dl.temperature_2m_max[k])
+      ? `<button class="btn secondary" data-act="goday" data-d="${t}" aria-label="${dayLong(t, today)}">${sign < 0 ? '‹ ' : ''}${dayShort(t, today)}${sign > 0 ? ' ›' : ''}</button>` : '';
+  };
   const e = d.ens && d.ens[date];
   const home = p.id === 'home';
   const pv = home && d.solar ? d.solar.days.find((x) => x.date === date) : null;
@@ -353,7 +400,7 @@ function viewDay(date) {
   const sun = dl.sunshine_duration[i];
   const fact = (lbl, val) => `<div class="fact"><div class="lbl">${lbl}</div><div class="val">${val}</div></div>`;
   return {
-    html: `<a class="back" href="#/">‹ ${esc(p.name)}</a>
+    html: `<nav class="daynav" aria-label="Tage"><a class="back" href="#/">‹ ${esc(p.name)}</a><span>${step(i - 1, -1)}${step(i + 1, 1)}</span></nav>
       <section class="card">
         <h2 style="font-size:1.2rem">${dayLong(date, today)}</h2>
         <p style="margin:4px 0 12px;font-size:1.05rem">${wxIcon(dl.weather_code[i], 1)} ${esc(wxText(dl.weather_code[i]))}</p>
@@ -388,11 +435,15 @@ function viewDay(date) {
         fmt: (v) => fmt(v) + '°', minSpan: 4, label: 'Temperatur',
         tip: (j) => `${x[j]} Uhr: <b>${deg(h.temperature_2m[idx[j]])}</b> ${wxIcon(h.weather_code[idx[j]], h.is_day[idx[j]])}`,
       });
+      // Regen gilt für die Stunde davor: Der Wert um 0 Uhr gehört zum Vortag
+      const ri = [];
+      h.time.forEach((t, k) => { if (dayOf(t) === date) ri.push(k); });
+      const rx = ri.map((k) => hour(h.time[k]) || 24);
       timeChart(document.getElementById('c-rain'), {
-        x: x.map((v) => v - 0.5), y: idx.map((k) => h.precipitation[k]), type: 'bar', color: 'var(--c-rain)', xMin: -1, xMax: 23, slots: 24, xTicks: ticks,
+        x: rx.map((v) => v - 0.5), y: ri.map((k) => h.precipitation[k]), type: 'bar', color: 'var(--c-rain)', xMin: 0, xMax: 24, slots: 24, xTicks: ticks,
         zero: true, minSpan: 1, fmt: (v) => fmt(v, v % 1 ? 1 : 0), nowX: nowH, label: 'Niederschlag',
-        opacity: (j) => 0.35 + 0.65 * ((h.precipitation_probability[idx[j]] ?? 50) / 100),
-        tip: (j) => `${x[j] - 1}–${x[j]} Uhr: <b>${mm(h.precipitation[idx[j]])} mm</b>, ${h.precipitation_probability[idx[j]] ?? '–'} %`,
+        opacity: (j) => 0.35 + 0.65 * ((h.precipitation_probability[ri[j]] ?? 50) / 100),
+        tip: (j) => `${rx[j] - 1}–${rx[j]} Uhr: <b>${mm(h.precipitation[ri[j]])} mm</b>, ${h.precipitation_probability[ri[j]] ?? '–'} %`,
       });
       if (pv) mountSolarChart(document.getElementById('c-pv'), d.solar, date, nowIso);
     },
@@ -409,7 +460,7 @@ const snapTime = (sn) => {
 function calibHtml() {
   const snaps = S.pv.snaps || [];
   const sides = S.pv.sides.filter((x) => x.kwp > 0);
-  const sug = suggestCorrections(snaps, sides);
+  const sug = suggestCorrections(snaps, sides, S.pv.loss);
   let result = '';
   if (sug.used >= SNAP_MIN) {
     const rows = sug.sides.map((x) => `<tr><td>${esc(x.name)}</td><td>${fmt(x.cur)} %</td><td><b>${x.pct === null ? '–' : fmt(x.pct) + ' %'}</b></td></tr>`).join('');
@@ -423,17 +474,19 @@ function calibHtml() {
     result = `<p class="small muted" style="margin:0 0 10px">${sug.used ? `${sug.used} brauchbare Aufnahme${sug.used > 1 ? 'n' : ''} – ` : ''}noch ${left} Aufnahme${left > 1 ? 'n' : ''} bis zum ersten Vorschlag.</p>`;
   }
   const list = snaps.slice().reverse().map((sn) => {
-    const parts = sides.filter((x) => sn.m[x.id] !== undefined)
-      .map((x) => `${esc(x.name)} ${fmt(sn.m[x.id])} W <span class="muted">(Prognose ${sn.f[x.id] !== undefined ? fmt(sn.f[x.id]) + ' W' : '–'})</span>`).join('<br>');
+    const parts = sides.filter((x) => sn.m[x.id] !== undefined).map((x) => {
+      const f = snapForecast(sn, x, S.pv.loss);
+      return `${esc(x.name)} ${fmt(sn.m[x.id])} W <span class="muted">(${f !== null ? 'Prognose ' + fmt(f) + ' W' : 'zählt nicht mehr: Neigung oder Richtung geändert'})</span>`;
+    }).join('<br>');
     return `<li><span class="grow small"><b>${snapTime(sn)}</b>${parts || '<span class="muted">Dachseiten inzwischen geändert</span>'}</span>
       <button class="iconbtn" data-act="delsnap" data-at="${sn.at}" aria-label="Aufnahme löschen">🗑️</button></li>`;
   }).join('');
   return `<section class="card"><h2>📏 Abgleich mit deiner Anlage</h2>
-      <p class="hint" style="margin-top:0">Lies in der App deines Wechselrichters ab, was jede Dachseite gerade liefert, und trag es hier ein.
-      Aus mehreren Aufnahmen an verschiedenen Tagen berechnet Sonnenfenster für jede Dachseite eine Korrektur der Prognose.</p>
+      ${sug.used >= SNAP_MIN ? '' : `<p class="hint" style="margin-top:0">Lies in der App deines Wechselrichters ab, was jede Dachseite gerade liefert, und trag es hier ein.
+      Aus mehreren Aufnahmen an verschiedenen Tagen berechnet Sonnenfenster für jede Dachseite eine Korrektur der Prognose.</p>`}
       ${result}
       <button class="btn ${sug.used >= SNAP_MIN ? 'secondary ' : ''}block" data-act="snap" style="margin-top:10px">Momentaufnahme machen</button>
-      ${snaps.length ? `<details style="margin-top:10px"><summary class="small" style="cursor:pointer;min-height:32px">Bisherige Aufnahmen (${snaps.length})</summary>
+      ${snaps.length ? `<details data-keep="snaps" style="margin-top:10px"><summary class="small" style="cursor:pointer;min-height:32px">Bisherige Aufnahmen (${snaps.length})</summary>
         <ul class="list snaps">${list}</ul></details>` : ''}
     </section>`;
 }
@@ -442,10 +495,13 @@ function startSnapshot() {
   const d = dataFor(S.home);
   const s = d && d.solar;
   const sides = S.pv.sides.filter((x) => x.kwp > 0);
-  if (!s || !sides.every((x) => s.sides.some((y) => y.id === x.id))) {
-    alert('Die Solarprognose ist noch nicht geladen oder passt nicht zu den eingetragenen Dachseiten. Bitte kurz warten oder oben auf ↻ tippen.');
+  // solarKey: Die Prognose muss mit genau den Angaben gerechnet sein, die jetzt eingetragen sind
+  if (!s || d.solarKey !== solarKey(S) || !sides.every((x) => s.sides.some((y) => y.id === x.id))) {
+    refresh(S.home);
+    alert('Die Solarprognose wird gerade für deine Dachseiten neu berechnet. Bitte kurz warten und dann noch einmal tippen. Dafür braucht die App Internet.');
     return;
   }
+  const loss = S.pv.loss;
   const nowIso = localNow(s.offset || 0);
   const kw = sideKwAt(s, nowIso);
   if (!kw) {
@@ -459,18 +515,67 @@ function startSnapshot() {
   }
   const list = s.sides.map((x, k) => ({ id: x.id, name: x.name, kw: kw[k] }));
   openSnapshot(list, nowIso.slice(11, 16), (m) => {
-    const f = {};
-    list.forEach((x) => { f[x.id] = Math.round(x.kw * 1000); });
-    S.pv.snaps = (S.pv.snaps || []).concat([{ at: Date.now(), t: nowIso, m, f }]);
+    const f = {}, c = {};
+    list.forEach((x) => {
+      f[x.id] = Math.round(x.kw * 1000);
+      const side = sides.find((y) => y.id === x.id);
+      c[x.id] = [side.kwp, side.tilt, side.azimuth];
+    });
+    S.pv.snaps = (S.pv.snaps || []).concat([{ at: Date.now(), t: nowIso, m, f, c, loss }]);
     persist(); render(true);
-    const used = suggestCorrections(S.pv.snaps, S.pv.sides.filter((x) => x.kwp > 0)).used;
+    const used = suggestCorrections(S.pv.snaps, S.pv.sides.filter((x) => x.kwp > 0), S.pv.loss).used;
     toast(used >= SNAP_MIN ? 'Aufnahme gespeichert – Vorschlag aktualisiert' : `Aufnahme gespeichert (${used} von ${SNAP_MIN})`);
+  });
+}
+
+// ---- Tagesvergleich: Prognose und echter Ertrag ----
+
+function yieldHtml() {
+  const st = yieldStats(S.pv.days);
+  const diff = (x) => {
+    if (x.f === null) return '–';
+    const d = x.m - x.f;
+    const sign = (v, n) => (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt(Math.abs(v), n);
+    // Bei sehr kleinen Erträgen sagt ein Prozentwert nichts aus
+    return x.f < 1 ? sign(Math.round(d * 10) / 10, 1) + ' kWh' : sign(Math.round(d / x.f * 100), 0) + ' %';
+  };
+  const hit = (x) => x.lo !== null && x.hi !== null && x.m >= x.lo && x.m <= x.hi;
+  const few = 4;
+  const rows = (ui.allYields ? st.list : st.list.slice(0, few)).map((x) => `<tr><td><b>${dateShort(x.d)}</b>${x.f !== null && isLate(x) ? '<br><small class="muted">Prognose von ' + hhmm(x.t) + '</small>' : ''}</td>
+      <td>${x.f === null ? '–' : fmt(x.f, 1)}</td><td>${fmt(x.m, 1)}</td><td>${diff(x)}${hit(x) ? ' <span class="good" title="in der Spanne">✓</span>' : ''}</td>
+      <td><button class="iconbtn sm" data-act="delyield" data-d="${x.d}" aria-label="Ertrag vom ${dateShort(x.d)} löschen">🗑️</button></td></tr>`).join('');
+  const p = st.pct === null ? null : Math.round(st.pct);
+  return `<section class="card"><h2>📊 Prognose und Ertrag</h2>
+      ${st.list.length ? `${p !== null && st.n >= 3 ? `<p class="best" style="margin:0 0 8px">${p === 0 ? 'Prognose und Ertrag stimmen im Schnitt überein' : `Deine Anlage lieferte <b>${fmt(Math.abs(p))} % ${p < 0 ? 'weniger' : 'mehr'}</b> als vorhergesagt`} (${st.n} Tage, ${kwh(st.m)} statt ${kwh(st.f)} kWh).</p>` : ''}
+        <table class="sides yields"><thead><tr><th>Tag</th><th>Prognose</th><th>Ertrag</th><th>Abweichung</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+        <p class="chart-cap" style="margin-top:8px">Werte in kWh. ✓ heißt: Der Ertrag lag in der vorhergesagten Spanne.</p>
+        ${st.list.length > few ? `<div style="margin-bottom:8px">${moreButton('allyields', ui.allYields, st.list.length, 'Einträge', few)}</div>` : ''}`
+    : '<p class="hint" style="margin-top:0">Trag abends den Tagesertrag aus der App deines Wechselrichters ein. Dann siehst du, wie gut die Prognose vom Morgen war.</p>'}
+      <button class="btn ${st.list.length ? 'secondary ' : ''}block" data-act="yield">Ertrag eintragen</button>
+    </section>`;
+}
+
+function startYield() {
+  const d = dataFor(S.home);
+  const off = d ? d.forecast.utc_offset_seconds : -new Date().getTimezoneOffset() * 60;
+  const nowIso = localNow(off), today = nowIso.slice(0, 10);
+  const i = d ? d.forecast.daily.time.indexOf(today) : -1;
+  const sunset = i >= 0 ? d.forecast.daily.sunset[i] : null;
+  openYield({
+    days: S.pv.days, today, sunset: sunset && hhmm(sunset),
+    todayDone: nowIso >= (sunset || today + 'T21:00'),
+    kwp: S.pv.sides.reduce((a, x) => a + x.kwp, 0),
+    onSave: (date, v) => {
+      S.pv.days = setYield(S.pv.days, date, v);
+      persist(); render(true);
+      toast(`Ertrag vom ${dateShort(date)} gespeichert`);
+    },
   });
 }
 
 function applyCorrections() {
   const sides = S.pv.sides.filter((x) => x.kwp > 0);
-  const sug = suggestCorrections(S.pv.snaps, sides).sides.filter((x) => x.pct !== null && x.pct !== x.cur);
+  const sug = suggestCorrections(S.pv.snaps, sides, S.pv.loss).sides.filter((x) => x.pct !== null && x.pct !== x.cur);
   if (!sug.length) return;
   const what = sug.map((x) => `${x.name}: ${x.cur} % → ${x.pct} %`).join('\n');
   if (!confirm(`Korrekturen übernehmen?\n\n${what}\n\nDu kannst sie unter „Mehr“ jederzeit ändern.`)) return;
@@ -492,10 +597,10 @@ function viewSolar() {
   const s = d.solar;
   if (!s) return { html: topBar(home, d, { title: 'Solar zu Hause' }) + `<p class="notice">${d.solarError ? 'Solarprognose konnte nicht geladen werden: ' + esc(d.solarError) : 'Wird berechnet …'}</p>` };
   const f = d.forecast;
-  const today = f.daily.time[0], tomorrow = addDays(today, 1);
-  const nowIso = localNow(f.utc_offset_seconds);
-  const maxDay = Math.max(...s.days.map((x) => Math.max(x.kwh, x.hi || 0)), 0.1);
-  const rows = s.days.map((x) => `<li class="pvday">
+  const today = todayOf(f), tomorrow = addDays(today, 1);
+  const days = s.days.filter((x) => x.date >= today);
+  const maxDay = Math.max(...days.map((x) => Math.max(x.kwh, x.hi || 0)), 0.1);
+  const rows = (ui.allPv ? days : days.slice(0, SHORT_LIST)).map((x) => `<li class="pvday">
       <span><b>${dayShort(x.date, today)}</b> <small class="muted">${dateShort(x.date)}</small></span>
       <span class="pvbar" title="Spanne ${x.lo !== null ? kwh(x.lo) + '–' + kwh(x.hi) : 'unbekannt'} kWh">
         ${x.lo !== null ? `<span class="band" style="left:${(x.lo / maxDay * 100).toFixed(1)}%;width:${((x.hi - x.lo) / maxDay * 100).toFixed(1)}%"></span>` : ''}
@@ -508,34 +613,27 @@ function viewSolar() {
     const c = Number.isFinite(side.corr) && side.corr !== 100 ? `<br><small class="muted">Korrektur ${fmt(side.corr)} %</small>` : '';
     return `<tr><td>${esc(side.name)}${c}</td><td>${fmt(side.kwp, 1)}</td><td>${t ? kwh(t.sides[k]) : '–'}</td><td>${m ? kwh(m.sides[k]) : '–'}</td></tr>`;
   }).join('');
-  const week = s.days.slice(0, 7).reduce((a, x) => a + x.kwh, 0);
+  const week = days.slice(0, 7).reduce((a, x) => a + x.kwh, 0);
   return {
     html: topBar(home, d, { title: 'Solar zu Hause' }) + `
-      <section class="card">
-        ${pvTiles(s, today, tomorrow)}
-        ${bestHtml(s, today, tomorrow, nowIso)}
-      </section>
-      <section class="card"><h2>Heute</h2><div class="chart" id="pv-today"></div></section>
-      <section class="card"><h2>Morgen</h2><div class="chart" id="pv-tomorrow"></div>
-        <p class="chart-cap">Linie: erwarteter Ertrag je Stunde (kWh). Helles Band: Spanne, in der 8 von 10 Rechenläufen liegen.</p></section>
+      <section class="card">${solarPanel(d)}</section>
+      ${backupHint()}
+      ${yieldHtml()}
       <section class="card"><h2>Die nächsten Tage <span class="muted small" style="margin-left:auto;font-weight:400">7 Tage: ≈ ${kwh(week)} kWh</span></h2>
         <ul class="pvdays">${rows}</ul>
-        <p class="chart-cap" style="margin-top:8px">Dunkler Balken: Prognose. Heller Bereich: Spanne der Rechenläufe – je breiter, desto unsicherer.</p></section>
-      <section class="card"><h2>Dachseiten</h2>
-        <table class="sides"><thead><tr><th>Seite</th><th>kWp</th><th>heute</th><th>morgen</th></tr></thead><tbody>${sideRows}</tbody></table>
-        <p class="small muted" style="margin:8px 0 0">Gesamt ${fmt(s.kwp, 1)} kWp, Verluste ${fmt(S.pv.loss)} %. Ändern unter <a href="#/einstellungen">Mehr</a>.</p></section>
+        ${moreButton('allpv', ui.allPv, days.length, 'Tage')}
+        <p class="chart-cap" style="margin-top:10px">Dunkler Balken: Prognose. Heller Bereich: Spanne der Rechenläufe – je breiter, desto unsicherer.</p></section>
       ${calibHtml()}
-      <section class="card small muted">
-        <b>So rechnet die App:</b> Open-Meteo liefert für jede Dachseite die Sonneneinstrahlung auf die schräge Modulfläche.
+      <section class="card"><details data-keep="sides"><summary><h2>Dachseiten einzeln</h2></summary>
+        <table class="sides"><thead><tr><th>Seite</th><th>kWp</th><th>heute</th><th>morgen</th></tr></thead><tbody>${sideRows}</tbody></table>
+        <p class="small muted" style="margin:8px 0 0">Gesamt ${fmt(s.kwp, 1)} kWp, Verluste ${fmt(S.pv.loss)} %. Ändern unter <a href="#/einstellungen">Mehr</a>.</p></details></section>
+      <section class="card"><details data-keep="how"><summary><h2>So rechnet die App</h2></summary>
+        <p class="small muted" style="margin:0">Open-Meteo liefert für jede Dachseite die Sonneneinstrahlung auf die schräge Modulfläche.
         Die App rechnet das Streulicht so um, dass der helle Himmel rund um die Sonne vor allem der Sonnenseite zugutekommt.
         Daraus ergibt sich mit der Leistung (kWp), den Verlusten, einem Abschlag für warme Module und für schwaches Licht
         und deiner Korrektur je Dachseite der Ertrag.
-        Schatten, Schnee auf den Modulen und eine Begrenzung durch den Wechselrichter kennt die App nicht – die Werte sind Schätzungen.
-      </section>` + sourcesFooter(),
-    after: () => {
-      mountSolarChart(document.getElementById('pv-today'), s, today, nowIso);
-      mountSolarChart(document.getElementById('pv-tomorrow'), s, tomorrow, nowIso);
-    },
+        Schatten, Schnee auf den Modulen und eine Begrenzung durch den Wechselrichter kennt die App nicht – die Werte sind Schätzungen.</p></details></section>` + sourcesFooter(),
+    after: () => mountSolarPanel(d, 140),
   };
 }
 
@@ -576,8 +674,14 @@ function dirOptions(v) {
   return opts.join('');
 }
 
+// Kurzangabe einer Dachseite, z. B. "5 kWp · 35° · Süd"
+const sideInfo = (s) => `${fmt(s.kwp, s.kwp % 1 ? 1 : 0)} kWp · ${fmt(s.tilt)}° · ${dirName(s.azimuth)}${s.corr !== 100 ? ` · Korrektur ${fmt(s.corr)} %` : ''}`;
+let openSide = null; // diese Dachseite nach dem Anlegen aufgeklappt zeigen
+
 function viewSettings() {
-  const sides = S.pv.sides.map((s, i) => `<div class="side-card" data-side="${esc(s.id)}">
+  const bak = store.backupState(S);
+  const sides = S.pv.sides.map((s, i) => `<details class="side-card" data-side="${esc(s.id)}" data-keep="side-${esc(s.id)}" ${openSide === s.id ? 'open' : ''}>
+      <summary><b>${esc(s.name)}</b><span>${sideInfo(s)}</span></summary>
       <div class="row">
         <label class="field"><span>Name</span><input type="text" data-f="name" value="${esc(s.name)}" maxlength="40"></label>
         <button class="iconbtn" style="flex:0 0 44px" data-act="delside" data-id="${esc(s.id)}" aria-label="Dachseite löschen">🗑️</button>
@@ -590,7 +694,8 @@ function viewSettings() {
       <button class="btn secondary block" data-act="compass" data-id="${esc(s.id)}">🧭 Richtung mit Kompass messen</button>
       <label class="field" style="margin-top:8px"><span>Korrektur der Prognose (%) – 100 = keine</span>
         <input type="number" inputmode="numeric" step="5" min="10" max="150" data-f="corr" value="${s.corr}"></label>
-    </div>`).join('');
+    </details>`).join('');
+  openSide = null;
   return {
     html: `<header class="top"><span class="place"><b>⚙️ Einstellungen</b></span></header>
       <section class="card"><h2>🏠 Heimatort</h2>
@@ -607,7 +712,8 @@ function viewSettings() {
         <p class="hint">Wechselrichter, Kabel, Verschmutzung. 14 % ist ein üblicher Wert. Liefert deine Anlage regelmäßig mehr oder weniger als vorhergesagt, kannst du ihn hier anpassen.</p>
       </section>
       <section class="card"><h2>💾 Sicherung</h2>
-        <p class="hint" style="margin-top:0">Speichert Heimatort, Orte und Solaranlage als Datei, z. B. in iCloud Drive. Damit kannst du alles auf einem neuen Gerät wieder einlesen.</p>
+        <p class="hint" style="margin-top:0">Speichert Heimatort, Orte, Solaranlage, Aufnahmen und Erträge als Datei, z. B. in iCloud Drive. Damit kannst du alles auf einem neuen Gerät wieder einlesen.</p>
+        <p class="small" style="margin:0 0 10px">${bak.at ? `Letzte Sicherung: <b>${standText(bak.at)}</b>${bak.changed ? ' – seitdem geändert' : ' – alles gesichert ✓'}` : 'Noch keine Sicherung gemacht.'}</p>
         <div class="btns">
           <button class="btn" data-act="backup">Sicherung speichern</button>
           <label class="btn secondary">Sicherung einlesen<input type="file" accept=".json,application/json" id="restore" hidden></label>
@@ -616,7 +722,7 @@ function viewSettings() {
       <section class="card small"><h2>ℹ️ Über die App</h2>
         <p style="margin:0 0 6px">Sonnenfenster ${APP_VERSION} – private Wetter- und Solar-App. Alle Einstellungen bleiben auf diesem Gerät.</p>
         <p class="muted" style="margin:0">Datenquellen: Wetter, Ensembles, Einstrahlung und Ortssuche von <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0) mit Modellen u. a. vom Deutschen Wetterdienst (ICON) und ECMWF;
-        Warnungen vom <a href="https://www.dwd.de" target="_blank" rel="noopener">Deutschen Wetterdienst</a> über <a href="https://brightsky.dev" target="_blank" rel="noopener">Bright Sky</a>;
+        Warnungen und Radarwerte vom <a href="https://www.dwd.de" target="_blank" rel="noopener">Deutschen Wetterdienst</a> über <a href="https://brightsky.dev" target="_blank" rel="noopener">Bright Sky</a>;
         Radar vom DWD; Karte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende.</p>
       </section>`,
     after: () => {
@@ -631,18 +737,28 @@ function viewSettings() {
         if (!card || !f) return;
         const side = S.pv.sides.find((x) => x.id === card.dataset.side);
         if (!side) return;
-        side[f] = f === 'name' ? ev.target.value.trim() || side.name : Number(String(ev.target.value).replace(',', '.'));
+        const txt = ev.target.value.trim();
+        // Leeres oder ungültiges Feld: alten Wert zurückholen, statt still 0 zu speichern
+        if (!txt || (f !== 'name' && !Number.isFinite(Number(txt.replace(',', '.'))))) { ev.target.value = side[f]; toast('Leeres Feld – alter Wert bleibt'); return; }
+        side[f] = f === 'name' ? txt : Number(txt.replace(',', '.'));
         persist();
+        const now = S.pv.sides.find((x) => x.id === card.dataset.side); // nach dem Speichern auf erlaubte Werte begrenzt
+        if (f !== 'azimuth') ev.target.value = now[f];
+        card.querySelector('summary b').textContent = now.name;
+        card.querySelector('summary span').textContent = sideInfo(now);
         toast('Gespeichert');
       });
-      document.getElementById('loss').addEventListener('change', (ev) => { S.pv.loss = Number(ev.target.value); persist(); toast('Gespeichert'); });
+      document.getElementById('loss').addEventListener('change', (ev) => {
+        if (!ev.target.value.trim()) { ev.target.value = S.pv.loss; toast('Leeres Feld – alter Wert bleibt'); return; }
+        S.pv.loss = Number(ev.target.value); persist(); ev.target.value = S.pv.loss; toast('Gespeichert');
+      });
       document.getElementById('restore').addEventListener('change', async (ev) => {
         const file = ev.target.files[0];
         ev.target.value = '';
         if (!file) return;
         try {
           const next = store.parseBackup(await file.text());
-          const what = `Heimatort: ${next.home ? next.home.name : '–'}, ${next.places.length} weitere Orte, ${next.pv.sides.length} Dachseiten`;
+          const what = `Heimatort: ${next.home ? next.home.name : '–'}, ${next.places.length} weitere Orte, ${next.pv.sides.length} Dachseiten, ${next.pv.snaps.length} Aufnahmen, ${next.pv.days.filter((x) => x.m !== null).length} Tageserträge`;
           if (!confirm(`Sicherung einlesen?\n\n${what}\n\nDie jetzigen Einstellungen werden dabei ersetzt.`)) return;
           S = next; persist(); toast('Sicherung eingelesen'); location.hash = '#/';
         } catch (e) { alert(e.message); }
@@ -688,28 +804,62 @@ function wireSearch(key, onPick) {
 
 // ---------------------------------------------------------------- Allgemeines
 
-function persist() { store.save(S); S = store.load(); }
+// Speichern. Verweigert das Gerät das, bleibt der Stand wenigstens in der laufenden App erhalten,
+// und ein Hinweis oben bleibt stehen, bis das Speichern wieder klappt.
+let saveFailed = false;
+function persist() {
+  const ok = store.save(S);
+  S = ok ? store.load() : store.normalize(S);
+  if (ok !== !saveFailed) {
+    saveFailed = !ok;
+    let w = document.getElementById('savewarn');
+    if (saveFailed && !w) {
+      w = document.createElement('div');
+      w.id = 'savewarn'; w.setAttribute('role', 'alert');
+      w.innerHTML = '<p>⚠️ <b>Deine Änderungen werden nicht gespeichert.</b> Der Speicher des Geräts ist voll oder gesperrt. Nach dem Schließen der App wären sie weg.</p><button class="btn" data-act="backup">Sicherung speichern</button>';
+      document.body.prepend(w);
+    } else if (!saveFailed && w) w.remove();
+  }
+  return ok;
+}
 
 let toastTimer = null;
 function toast(msg) {
+  if (saveFailed) msg = '⚠️ Nicht dauerhaft gespeichert';
   let t = document.querySelector('.toast');
-  if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
+  if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.textContent = msg; t.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add('hidden'), 1800);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), Math.max(1800, msg.length * 65));
 }
 
 async function saveBackup() {
-  const text = store.backupText(S);
+  const text = store.backupText(S), key = store.backupKey(S);
   const name = 'sonnenfenster-sicherung-' + new Date().toISOString().slice(0, 10) + '.json';
   const file = new File([text], name, { type: 'application/json' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Sonnenfenster-Sicherung' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: 'Sonnenfenster-Sicherung' }); backupDone(key); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  backupDone(key);
+}
+
+function backupDone(key) {
+  S.backup = { at: Date.now(), key, snooze: 0 };
+  persist(); render(true);
+  toast('Sicherung erstellt');
+}
+
+// Ruhiger Hinweis auf der Solar-Seite, wenn neue Einträge lange nicht gesichert wurden
+function backupHint() {
+  const b = store.backupState(S);
+  if (!b.due) return '';
+  return `<section class="card remind"><p><b>💾 Sicherung machen?</b> ${b.at ? `Die letzte ist vom ${new Date(b.at).toLocaleDateString('de-DE')}, seitdem hast du etwas geändert.` : 'Es gibt noch keine.'}
+      Anlage, Aufnahmen und Erträge liegen nur auf diesem Gerät.</p>
+    <div class="btns"><button class="btn" data-act="backup">Jetzt sichern</button><button class="btn secondary" data-act="snooze">Später</button></div></section>`;
 }
 
 document.addEventListener('click', (e) => {
@@ -726,15 +876,16 @@ document.addEventListener('click', (e) => {
     if (p && confirm(`„${p.name}“ aus der Liste entfernen?`)) {
       S.places = S.places.filter((x) => x.id !== p.id);
       if (S.current === p.id) S.current = 'home';
-      persist(); render();
+      persist(); render(true);
     }
   } else if (act === 'addside') {
-    S.pv.sides.push({ id: 's' + Date.now().toString(36), name: 'Dachseite ' + (S.pv.sides.length + 1), kwp: 5, tilt: 30, azimuth: 180 });
-    persist(); render();
+    openSide = 's' + Date.now().toString(36);
+    S.pv.sides.push({ id: openSide, name: 'Dachseite ' + (S.pv.sides.length + 1), kwp: 5, tilt: 30, azimuth: 180 });
+    persist(); render(true);
     toast('Dachseite hinzugefügt – Werte bitte anpassen');
   } else if (act === 'delside') {
     const s = S.pv.sides.find((x) => x.id === b.dataset.id);
-    if (s && confirm(`Dachseite „${s.name}“ löschen?`)) { S.pv.sides = S.pv.sides.filter((x) => x.id !== s.id); persist(); render(); }
+    if (s && confirm(`Dachseite „${s.name}“ löschen?`)) { S.pv.sides = S.pv.sides.filter((x) => x.id !== s.id); persist(); render(true); }
   } else if (act === 'compass') {
     const s = S.pv.sides.find((x) => x.id === b.dataset.id);
     if (!s) return;
@@ -752,6 +903,25 @@ document.addEventListener('click', (e) => {
   } else if (act === 'delsnap') {
     const sn = (S.pv.snaps || []).find((x) => String(x.at) === b.dataset.at);
     if (sn && confirm(`Aufnahme vom ${snapTime(sn)} löschen?`)) { S.pv.snaps = S.pv.snaps.filter((x) => x !== sn); persist(); render(true); }
+  } else if (act === 'alldays') {
+    ui.allDays = !ui.allDays; render(true);
+  } else if (act === 'allpv') {
+    ui.allPv = !ui.allPv; render(true);
+  } else if (act === 'allyields') {
+    ui.allYields = !ui.allYields; render(true);
+  } else if (act === 'pvday') {
+    ui.pvDay = b.dataset.id; render(true);
+    const again = app.querySelector(`[data-act="pvday"][data-id="${ui.pvDay}"]`);
+    if (again) again.focus({ preventScroll: true });
+  } else if (act === 'goday') {
+    location.replace('#/tag/' + b.dataset.d); // ohne neuen Verlaufseintrag: „Zurück“ führt zur Übersicht
+  } else if (act === 'yield') {
+    startYield();
+  } else if (act === 'delyield') {
+    const x = S.pv.days.find((y) => y.d === b.dataset.d);
+    if (x && confirm(`Ertrag vom ${dateShort(x.d)} (${fmt(x.m, 1)} kWh) löschen?`)) { S.pv.days = setYield(S.pv.days, x.d, null); persist(); render(true); }
+  } else if (act === 'snooze') {
+    S.backup.snooze = Date.now() + 14 * 864e5; persist(); render(true);
   } else if (act === 'backup') {
     saveBackup();
   }
@@ -769,9 +939,12 @@ function render(force = false) {
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   // Radar nicht bei jedem Neuzeichnen neu aufbauen (Karte bleibt stehen)
   if (r.name === 'radar' && document.getElementById('map') && cleanup) return;
+  const same = shown === location.hash;
+  // Von selbst (neue Daten, Rückkehr in die App) nie etwas wegzeichnen, das gerade eingetippt wird
+  if (!force && same && (r.name === 'einstellungen' || [...app.querySelectorAll('input')].some((i) => i === document.activeElement || i.value))) return;
   if (cleanup) { cleanup(); cleanup = null; }
-  const keepFocus = document.activeElement && document.activeElement.id;
-  if (!force && keepFocus && keepFocus.startsWith('q-')) return; // nicht beim Tippen in der Suche neu zeichnen
+  const pos = same ? viewPosition() : null;
+  shown = location.hash;
 
   let v;
   if (!S.home && r.name !== 'einstellungen') v = viewWelcome();
@@ -783,20 +956,65 @@ function render(force = false) {
   else v = viewStart();
   app.innerHTML = v.html;
   if (v.after) v.after();
+  if (pos) restorePosition(pos);
 }
 
+// Beim Neuzeichnen derselben Seite: Scrollstelle, aufgeklappte Abschnitte und Stundenleiste behalten
+let shown = null;
+const detailsKey = (d) => d.id || d.dataset.keep || d.querySelector('summary').textContent.trim();
+function viewPosition() {
+  const hours = app.querySelector('.hours');
+  return { y: window.scrollY, x: hours ? hours.scrollLeft : 0, open: [...app.querySelectorAll('details[open]')].map(detailsKey) };
+}
+function restorePosition(pos) {
+  app.querySelectorAll('details').forEach((d) => { if (pos.open.includes(detailsKey(d))) d.open = true; });
+  const hours = app.querySelector('.hours');
+  if (hours) hours.scrollLeft = pos.x;
+  window.scrollTo(0, pos.y);
+}
+
+// Von einem Tag zurück zur Übersicht: an die alte Stelle. Beim Blättern zwischen Tagen: Höhe behalten.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+let startY = 0;
+window.addEventListener('scroll', () => { if (shown === '#/' || shown === '') startY = window.scrollY; }, { passive: true });
+
 function onRoute() {
-  const r = route();
+  const fromDay = (shown || '').startsWith('#/tag/'), y = window.scrollY, back = startY;
   render(true);
-  window.scrollTo(0, 0);
+  const to = route().name;
+  window.scrollTo(0, fromDay && to === 'wetter' ? back : fromDay && to === 'tag' ? y : 0);
+  loadForRoute();
+}
+
+// Tipp auf den Reiter der Seite, auf der man schon ist: nach oben
+document.getElementById('tabs').addEventListener('click', (e) => {
+  const a = e.target.closest('a');
+  if (a && (a.getAttribute('href') === location.hash || (a.dataset.tab === 'wetter' && !location.hash))) window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+// Fenster am PC und mit iPad-Tastatur mit Esc schließen
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const c = document.querySelector('.overlay [data-cp="cancel"], .overlay [data-sn="cancel"], .overlay [data-yd="cancel"]');
+  if (c) c.click();
+});
+
+// Zurück in der App oder wieder online: an derselben Stelle weitermachen, nur Daten auffrischen
+function onReturn() {
+  render();
+  loadForRoute();
+}
+
+function loadForRoute() {
+  const r = route();
   if (!S.home) return;
   if (r.name === 'solar') refresh(S.home);
   else if (r.name === 'wetter' || r.name === 'tag') refresh(currentPlace());
 }
 
 window.addEventListener('hashchange', onRoute);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onRoute(); });
-window.addEventListener('online', () => onRoute());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onReturn(); });
+window.addEventListener('online', onReturn);
 
 // Diagramme an neue Breite anpassen (z. B. iPad drehen)
 let rsz = null;
