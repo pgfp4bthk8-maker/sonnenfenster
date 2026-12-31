@@ -4,7 +4,7 @@
 import * as store from './store.js';
 import * as api from './api.js';
 import { computeSolar, bestWindow, solarKey, dayOf, sideKwAt, suggestCorrections, snapForecast, SNAP_MIN, SNAP_GOOD } from './solar.js';
-import { timeChart } from './charts.js';
+import { timeChart, dayCurve } from './charts.js';
 import { mountRadar } from './radar.js';
 import { openCompass, dirName } from './compass.js';
 import { openSnapshot } from './snapshot.js';
@@ -14,7 +14,7 @@ import {
   standText, summarizeEnsemble, confHtml, LEVEL_TEXT, rainSoon,
 } from './wx.js';
 
-export const APP_VERSION = '0.4.2';
+export const APP_VERSION = '0.5.0';
 const FRESH_MS = 15 * 60e3;   // so lange gilt eine Prognose als frisch
 const OLD_MS = 3 * 3600e3;    // ab hier wird der Zeitstempel hervorgehoben
 
@@ -190,24 +190,56 @@ function nowCard(f, radar) {
   </section>`;
 }
 
-function hoursStrip(f) {
-  const h = f.hourly;
-  const nowIso = localNow(f.utc_offset_seconds).slice(0, 13);
-  let start = h.time.findIndex((t) => t.slice(0, 13) >= nowIso);
-  if (start < 0) start = 0;
-  let s = '';
-  for (let i = start; i < Math.min(h.time.length, start + 25); i++) {
-    const p = h.precipitation_probability[i];
-    s += `<div class="hour">
-      <div class="t">${i === start ? 'Jetzt' : hour(h.time[i]) + ' Uhr'}</div>
-      <div class="i" aria-hidden="true">${wxIcon(h.weather_code[i], h.is_day[i])}</div>
-      <div class="v num">${deg(h.temperature_2m[i])}</div>
-      <div class="p">${p >= 20 ? p + ' %' : (h.precipitation[i] >= 0.1 ? mm(h.precipitation[i]) + ' mm' : '')}</div>
-    </div>`;
+// Die nächsten 24 Stunden ab der laufenden Stunde (25 Werte), oder null, wenn die Prognose dafür zu alt ist
+function next24(f) {
+  const h = f.hourly, nowIso = localNow(f.utc_offset_seconds).slice(0, 13);
+  const start = h.time.findIndex((t) => t.slice(0, 13) === nowIso);
+  if (start < 0) return null;
+  const list = [];
+  for (let i = start; i < Math.min(h.time.length, start + 25) && Number.isFinite(h.temperature_2m[i]); i++) {
+    list.push({ t: h.time[i], h: hour(h.time[i]), temp: h.temperature_2m[i], rain: h.precipitation[i], prob: h.precipitation_probability[i], icon: wxIcon(h.weather_code[i], h.is_day[i]), night: !h.is_day[i] });
   }
-  return `<section class="card"><h2>Nächste 24 Stunden</h2><div class="hours">${s}</div>
-    <p class="small muted" style="margin:6px 0 0">Blaue Zahl: Wahrscheinlichkeit für Regen (%) oder erwartete Menge (mm).</p></section>`;
+  return list.length > 6 ? list : null;
 }
+
+function hoursCard(f) {
+  const list = next24(f);
+  if (!list) return '';
+  const warm = list.reduce((a, x) => (x.temp > a.temp ? x : a)), cold = list.reduce((a, x) => (x.temp < a.temp ? x : a));
+  const today = list[0].t.slice(0, 10);
+  const when = (x) => (x === list[0] ? 'jetzt' : `${x.t.slice(0, 10) === today ? '' : 'morgen '}um ${x.h} Uhr`);
+  const later = list.slice(1); // Regen gilt für die Stunde davor
+  const sum = later.reduce((a, x) => a + (x.rain || 0), 0), risk = Math.max(0, ...later.map((x) => x.prob || 0));
+  const wet = later.some((x) => x.rain >= 0.1);
+  const rain = wet ? `Blaue Balken: Niederschlag je Stunde, zusammen etwa ${mm(sum)}\u00a0mm. Je kräftiger, desto wahrscheinlicher.`
+    : risk >= 20 ? `Kaum Regen erwartet, Risiko höchstens ${risk}\u00a0%.` : 'Kein Regen erwartet.';
+  return `<section class="card"><h2>Nächste 24 Stunden</h2>
+    <p class="best" style="margin:0 0 6px">Am wärmsten ${when(warm)}: <b>${deg(warm.temp)}</b><br>Am kältesten ${when(cold)}: <b>${deg(cold.temp)}</b></p>
+    <div class="chart day24" id="c-24"></div>
+    <p class="chart-cap" style="margin:6px 0 0">${rain}</p></section>`;
+}
+
+function mountHours(f) {
+  const el = document.getElementById('c-24'), list = next24(f);
+  if (!el || !list) return;
+  dayCurve(el, {
+    hours: list, deg, mm, label: 'Temperatur und Niederschlag in den nächsten 24 Stunden',
+    tip: (i) => {
+      const x = list[i], nx = list[i + 1];
+      return `${i === 0 ? 'Jetzt' : x.h + ' Uhr'}: <b>${deg(x.temp)}</b> ${x.icon}${nx ? `<br>bis ${nx.h} Uhr: ${mm(nx.rain || 0)} mm, ${nx.prob ?? '–'} %` : ''}`;
+    },
+  });
+}
+
+// Sonnenstunden eines Tages: { h, day: Stunden von Sonnenaufgang bis -untergang, share: Anteil 0–1 }, oder null ohne Angabe
+function sunOf(dl, i) {
+  const s = dl.sunshine_duration && dl.sunshine_duration[i];
+  if (!Number.isFinite(s)) return null;
+  const h = s / 3600, len = (Date.parse(dl.sunset[i] + 'Z') - Date.parse(dl.sunrise[i] + 'Z')) / 3600e3;
+  const day = len > 0 && len <= 24 ? len : 24; // Polartag oder Polarnacht: keine brauchbaren Zeiten
+  return { h, day, share: Math.min(1, h / day) };
+}
+const sunHours = (h) => (h < 0.05 ? '0' : fmt(h, h < 9.95 ? 1 : 0)) + '\u00a0h';
 
 function daysList(f, ens, solar) {
   const dl = f.daily;
@@ -228,6 +260,7 @@ function daysList(f, ens, solar) {
     const pv = pvByDate[date];
     const rp = dl.precipitation_probability_max[i];
     const rs = dl.precipitation_sum[i];
+    const sun = sunOf(dl, i);
     return `<li><a class="day" href="#/tag/${date}">
       <span class="wd">${dayShort(date, today)}<small>${dateShort(date)}</small></span>
       <span class="ic" aria-hidden="true">${wxIcon(dl.weather_code[i], 1)}</span>
@@ -235,6 +268,9 @@ function daysList(f, ens, solar) {
       <span class="range"><span class="lo">${deg(tmin)}</span>
         <span class="bar"><i style="left:${((tmin - lo) / span * 100).toFixed(1)}%;right:${((hi - tmax) / span * 100).toFixed(1)}%"></i></span>
         <span class="hi">${deg(tmax)}</span></span>
+      ${sun ? `<span class="range sun"><span class="lo" role="img" aria-label="Sonne">☀️</span>
+        <span class="bar"><i style="left:0;width:${(sun.share * 100).toFixed(1)}%"></i></span>
+        <span class="hi">${sunHours(sun.h)}</span></span>` : ''}
       <span class="extra">
         ${e ? `<span>${confHtml(e)} ${LEVEL_TEXT[e.level]}</span>` : '<span class="conf">keine Angabe</span>'}
         ${pv ? `<span class="pv">🔆 <b>${kwh(pv.kwh)}</b> kWh</span>` : ''}
@@ -244,7 +280,8 @@ function daysList(f, ens, solar) {
   }).join('');
   return `<section class="card"><h2>Die nächsten Tage</h2><ul class="days">${rows}</ul>
     ${moreButton('alldays', ui.allDays, total, 'Tage')}
-    <p class="small muted" style="margin:10px 0 0">Punkte: wie sicher die Prognose ist (●●● sicher, ●●○ mittel, ●○○ unsicher). Sie zeigen, wie einig sich 51 Rechenläufe des europäischen Wettermodells sind.</p></section>`;
+    <p class="small muted" style="margin:10px 0 0">Gelber Balken: erwartete Sonnenstunden. Voll heißt Sonne von Aufgang bis Untergang.</p>
+    <p class="small muted" style="margin:6px 0 0">Punkte: wie sicher die Prognose ist (●●● sicher, ●●○ mittel, ●○○ unsicher). Sie zeigen, wie einig sich 51 Rechenläufe des europäischen Wettermodells sind.</p></section>`;
 }
 
 function solarSummary(d) {
@@ -372,9 +409,10 @@ function viewStart() {
   const f = d.forecast;
   const home = p.id === 'home';
   return {
-    html: topBar(p, d) + alertsHtml(d) + nowCard(f, d.rain) + (home ? solarSummary(d) : '') + hoursStrip(f) + daysList(f, d.ens, home ? d.solar : null) + sourcesFooter(),
+    html: topBar(p, d) + alertsHtml(d) + nowCard(f, d.rain) + (home ? solarSummary(d) : '') + hoursCard(f) + daysList(f, d.ens, home ? d.solar : null) + sourcesFooter(),
     after: () => {
       if (home && d.solar) mountSolarPanel(d, 110);
+      mountHours(f);
     },
   };
 }
@@ -397,7 +435,7 @@ function viewDay(date) {
   const home = p.id === 'home';
   const pv = home && d.solar ? d.solar.days.find((x) => x.date === date) : null;
   const nowIso = localNow(f.utc_offset_seconds);
-  const sun = dl.sunshine_duration[i];
+  const sun = sunOf(dl, i);
   const fact = (lbl, val) => `<div class="fact"><div class="lbl">${lbl}</div><div class="val">${val}</div></div>`;
   return {
     html: `<nav class="daynav" aria-label="Tage"><a class="back" href="#/">‹ ${esc(p.name)}</a><span>${step(i - 1, -1)}${step(i + 1, 1)}</span></nav>
@@ -408,7 +446,7 @@ function viewDay(date) {
           ${fact('Höchstwert', deg(dl.temperature_2m_max[i]) + (e ? ` <span class="muted small">(${deg(e.tmaxLo)} bis ${deg(e.tmaxHi)})</span>` : ''))}
           ${fact('Tiefstwert', deg(dl.temperature_2m_min[i]) + (e ? ` <span class="muted small">(${deg(e.tminLo)} bis ${deg(e.tminHi)})</span>` : ''))}
           ${fact('Regen', `${mm(dl.precipitation_sum[i])} mm · ${dl.precipitation_probability_max[i] ?? '–'} %`)}
-          ${fact('Sonnenstunden', fmt(sun / 3600, 1) + ' h')}
+          ${fact('Sonnenstunden', sun ? `${sunHours(sun.h)} <span class="muted small">(von ${sunHours(sun.day)})</span>` : '–')}
           ${fact('Wind / Böen', `${fmt(dl.wind_speed_10m_max[i])} / ${fmt(dl.wind_gusts_10m_max[i])} km/h`)}
           ${fact('Sonne', `🌅 ${hhmm(dl.sunrise[i])} · 🌇 ${hhmm(dl.sunset[i])}`)}
           ${e ? fact('Zuverlässigkeit', `${confHtml(e)} ${LEVEL_TEXT[e.level]}`) : ''}
@@ -960,17 +998,14 @@ function render(force = false) {
   if (pos) restorePosition(pos);
 }
 
-// Beim Neuzeichnen derselben Seite: Scrollstelle, aufgeklappte Abschnitte und Stundenleiste behalten
+// Beim Neuzeichnen derselben Seite: Scrollstelle und aufgeklappte Abschnitte behalten
 let shown = null;
 const detailsKey = (d) => d.id || d.dataset.keep || d.querySelector('summary').textContent.trim();
 function viewPosition() {
-  const hours = app.querySelector('.hours');
-  return { y: window.scrollY, x: hours ? hours.scrollLeft : 0, open: [...app.querySelectorAll('details[open]')].map(detailsKey) };
+  return { y: window.scrollY, open: [...app.querySelectorAll('details[open]')].map(detailsKey) };
 }
 function restorePosition(pos) {
   app.querySelectorAll('details').forEach((d) => { if (pos.open.includes(detailsKey(d))) d.open = true; });
-  const hours = app.querySelector('.hours');
-  if (hours) hours.scrollLeft = pos.x;
   window.scrollTo(0, pos.y);
 }
 

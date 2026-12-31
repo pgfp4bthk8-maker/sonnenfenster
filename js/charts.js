@@ -134,3 +134,102 @@ export function timeChart(el, o) {
   svg.addEventListener('pointermove', show);
   svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
 }
+
+// Glatte Kurve durch alle Punkte, die nie über die Werte hinausschwingt (monotone kubische Interpolation)
+function smoothPath(p) {
+  const n = p.length, m = [], t = [];
+  for (let i = 0; i < n - 1; i++) m.push((p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]));
+  for (let i = 0; i < n; i++) {
+    if (i === 0) t.push(m[0]);
+    else if (i === n - 1) t.push(m[n - 2]);
+    else t.push(m[i - 1] * m[i] <= 0 ? 0 : 2 * m[i - 1] * m[i] / (m[i - 1] + m[i]));
+  }
+  let d = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const dx = (p[i + 1][0] - p[i][0]) / 3;
+    d += `C${(p[i][0] + dx).toFixed(1)},${(p[i][1] + t[i] * dx).toFixed(1)} ${(p[i + 1][0] - dx).toFixed(1)},${(p[i + 1][1] - t[i + 1] * dx).toFixed(1)} ${p[i + 1][0].toFixed(1)},${p[i + 1][1].toFixed(1)}`;
+  }
+  return d;
+}
+
+/**
+ * Die nächsten 24 Stunden auf einen Blick: Wettersymbole, Temperaturkurve, darunter Niederschlag als Balken.
+ * Zwei Felder übereinander mit gemeinsamer Zeitachse, damit jede Größe ihren eigenen Maßstab hat.
+ * o: { hours: [{ h: Stunde 0–23, temp, rain: mm in der Stunde DAVOR, prob, icon, night }],
+ *      deg(v), mm(v), tip(i), label }
+ */
+export function dayCurve(el, o) {
+  const W = Math.max(260, el.clientWidth || 320), n = o.hours.length;
+  const l = 14, r = 14, top = 54, bottom = 128; // Feld der Temperatur
+  const X = (i) => l + i / (n - 1) * (W - l - r);
+  const temps = o.hours.map((x) => x.temp);
+  let lo = Math.min(...temps), hi = Math.max(...temps);
+  // Mindestens 6 Grad Höhe, damit ein fast gleichbleibender Tag nicht wie eine Achterbahn aussieht
+  if (hi - lo < 6) { const c = (hi + lo) / 2; lo = c - 3; hi = c + 3; }
+  const Y = (v) => bottom - (v - lo) / (hi - lo) * (bottom - top);
+  const wet = o.hours.some((x, i) => i > 0 && x.rain >= 0.1);
+  const rTop = 158, rBottom = wet ? 192 : 0, base = wet ? rBottom : bottom + 14, H = base + 20;
+  const rMax = Math.max(2, ...o.hours.map((x) => x.rain || 0));
+
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(o.label)}">`;
+  // Nacht leicht hinterlegt
+  for (let i = 0; i < n; i++) {
+    if (!o.hours[i].night) continue;
+    let k = i;
+    while (k + 1 < n && o.hours[k + 1].night) k++;
+    const a = Math.max(0, X(i - 0.5)), b = Math.min(W, X(k + 0.5));
+    s += `<rect class="night" x="${a}" y="0" width="${b - a}" height="${base}" rx="6"/>`;
+    i = k;
+  }
+  s += '<g class="grid axis">';
+  if (lo < 0 && hi > 0) s += `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke-dasharray="4 3"/><text x="${W}" y="${Y(0) - 4}" text-anchor="end">0°</text>`;
+  const mid = o.hours.findIndex((x, i) => i > 0 && x.h === 0);
+  if (mid > 0) s += `<line x1="${X(mid)}" x2="${X(mid)}" y1="30" y2="${base}"/>`;
+  if (wet) s += `<line x1="0" x2="${W}" y1="${rBottom}" y2="${rBottom}"/>`;
+  o.hours.forEach((x, i) => {
+    if (i % 3) return;
+    s += `<text x="${X(i)}" y="${base + 15}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}" ${i === 0 ? `dx="${-l}"` : i === n - 1 ? `dx="${r}"` : ''}>${i === 0 ? 'Jetzt' : x.h + (n - 1 - i < 3 ? ' Uhr' : '')}</text>`;
+  });
+  s += '</g>';
+
+  const pts = o.hours.map((x, i) => [X(i), Y(x.temp)]), d = smoothPath(pts);
+  s += `<path d="${d} L${X(n - 1)},${bottom + 8} L${X(0)},${bottom + 8} Z" fill="var(--c-temp)" opacity=".13"/>`;
+  s += `<path d="${d}" fill="none" stroke="var(--c-temp)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  o.hours.forEach((x, i) => {
+    if (i % 3) return;
+    s += `<text class="sym" x="${X(i)}" y="22" text-anchor="middle" aria-hidden="true">${esc(x.icon)}</text>`;
+    s += `<circle cx="${X(i)}" cy="${Y(x.temp)}" r="3.5" fill="var(--c-temp)" stroke="var(--card)" stroke-width="1.5"/>`;
+    s += `<text class="val" x="${X(i)}" y="${Y(x.temp) - 9}" text-anchor="middle">${esc(o.deg(x.temp))}</text>`;
+  });
+
+  if (wet) {
+    const bw = Math.max(2, (W - l - r) / (n - 1) - 2);
+    let bi = 1;
+    o.hours.forEach((x, i) => {
+      if (i === 0 || !(x.rain > 0)) return;
+      if (x.rain > (o.hours[bi].rain || 0)) bi = i;
+      const h = Math.max(1.5, x.rain / rMax * (rBottom - rTop)), rad = Math.min(3, h), x0 = X(i - 0.5) - bw / 2, y0 = rBottom - h;
+      s += `<path d="M${x0},${rBottom} V${y0 + rad} Q${x0},${y0} ${x0 + rad},${y0} H${x0 + bw - rad} Q${x0 + bw},${y0} ${x0 + bw},${y0 + rad} V${rBottom} Z" fill="var(--c-rain)" opacity="${0.4 + 0.6 * (x.prob ?? 50) / 100}"/>`;
+    });
+    const lx = Math.min(W - 24, Math.max(24, X(bi - 0.5)));
+    s += `<text class="label" x="${lx}" y="${rBottom - Math.max(1.5, o.hours[bi].rain / rMax * (rBottom - rTop)) - 4}" text-anchor="middle">${esc(o.mm(o.hours[bi].rain))} mm</text>`;
+  }
+  s += `<line class="cross hidden" y1="30" y2="${base}"/><circle class="dot hidden" r="5" fill="var(--c-temp)" stroke="var(--card)" stroke-width="2"/></svg><div class="tip hidden"></div>`;
+  el.innerHTML = s;
+
+  const svg = el.querySelector('svg'), cross = svg.querySelector('.cross'), dot = svg.querySelector('.dot'), tip = el.querySelector('.tip');
+  const show = (ev) => {
+    const rect = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(n - 1, Math.round(((ev.clientX - rect.left) * (W / rect.width) - l) / (W - l - r) * (n - 1))));
+    cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i));
+    dot.setAttribute('cx', X(i)); dot.setAttribute('cy', Y(o.hours[i].temp));
+    tip.innerHTML = o.tip(i);
+    [cross, dot, tip].forEach((x) => x.classList.remove('hidden'));
+    const half = tip.offsetWidth / 2;
+    tip.style.left = Math.min(rect.width - half, Math.max(half, X(i) / W * rect.width)) + 'px';
+    tip.style.top = -(tip.offsetHeight + 2) + 'px';
+  };
+  svg.addEventListener('pointerdown', show);
+  svg.addEventListener('pointermove', show);
+  svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') [cross, dot, tip].forEach((x) => x.classList.add('hidden')); });
+}
