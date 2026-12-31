@@ -1,11 +1,13 @@
 // Datenquellen. Alle frei nutzbar, ohne Konto und ohne Schlüssel:
 // - Open-Meteo (open-meteo.com): Prognose, Ensembles, Einstrahlung, Ortssuche – CC BY 4.0
 // - Bright Sky (brightsky.dev): amtliche Warnungen und Radarwerte des Deutschen Wetterdienstes
+// - OpenStreetMap (nominatim.openstreetmap.org): deutsche Postleitzahlen – ODbL
 // - DWD-Kartendienst (maps.dwd.de): Niederschlagsradar mit Vorhersage
 
 const FC = 'https://api.open-meteo.com/v1/forecast';
 const ENS = 'https://ensemble-api.open-meteo.com/v1/ensemble';
 const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
+const PLZ = 'https://nominatim.openstreetmap.org/search';
 const ALERTS = 'https://api.brightsky.dev/alerts';
 const RAIN = 'https://api.brightsky.dev/radar';
 export const RADAR_WMS = 'https://maps.dwd.de/geoserver/ows';
@@ -116,11 +118,38 @@ export async function fetchRain(p) {
 }
 
 export async function searchPlaces(q) {
+  if (/^\d{5}$/.test(q)) return searchPostcode(q);
   const j = await getJSON(GEO + '?' + qs({ name: q, count: 10, language: 'de', format: 'json' }), 12000);
+  return toPlaces(j);
+}
+
+// Fünf Ziffern sind immer eine deutsche Postleitzahl. Open-Meteo kennt nur einen Teil davon (34117 oder 10115
+// fehlen), nennt dafür oft mehrere Orte. OpenStreetMap kennt alle, liefert aber nur einen Ort. Deshalb beide fragen.
+// OpenStreetMap erlaubt keine Suche bei jedem Tastendruck: nur mit vollständiger Postleitzahl aufrufen.
+async function searchPostcode(q) {
+  const [om, osm] = await Promise.allSettled([
+    getJSON(GEO + '?' + qs({ name: q, count: 10, language: 'de', format: 'json', countryCode: 'DE' }), 12000),
+    getJSON(PLZ + '?' + qs({ postalcode: q, countrycodes: 'de', format: 'jsonv2', addressdetails: 1, 'accept-language': 'de', limit: 1 }), 12000),
+  ]);
+  const list = om.status === 'fulfilled'
+    ? toPlaces({ results: (om.value.results || []).filter((r) => r.country_code === 'DE' && (r.postcodes || []).includes(q)) }, q) : [];
+  const hit = osm.status === 'fulfilled' ? osm.value[0] : null;
+  if (hit) {
+    const a = hit.address || {};
+    const name = a.city || a.town || a.village || a.municipality || a.hamlet || a.suburb || q;
+    if (!list.some((x) => x.name === name)) {
+      list.push({ id: 'plz' + q, name, info: [q, a.suburb !== name ? a.suburb : '', a.county, a.state].filter(Boolean).join(', '), lat: Number(hit.lat), lon: Number(hit.lon) });
+    }
+  }
+  if (!list.length && (om.status === 'rejected' || osm.status === 'rejected')) throw (osm.reason || om.reason);
+  return list;
+}
+
+function toPlaces(j, plz) {
   return (j.results || []).map((r) => ({
     id: 'g' + r.id,
     name: r.name,
-    info: [r.postcodes && r.postcodes[0], r.admin3 && r.admin3 !== r.name ? r.admin3 : r.admin2, r.admin1, r.country_code !== 'DE' ? r.country : '']
+    info: [plz || (r.postcodes && r.postcodes[0]), r.admin3 && r.admin3 !== r.name ? r.admin3 : r.admin2, r.admin1, r.country_code !== 'DE' ? r.country : '']
       .filter(Boolean).join(', '),
     lat: r.latitude,
     lon: r.longitude,

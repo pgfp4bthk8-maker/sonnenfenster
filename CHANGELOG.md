@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.4.2 – 31.12.2026
+**Behoben**
+- **Postleitzahl suchen:** Eine fünfstellige Postleitzahl findet jetzt immer den Ort in Deutschland, nicht mehr Orte in den USA oder in Frankreich. Auch bisher unbekannte Postleitzahlen wie 10115 (Berlin) funktionieren. Orte im Ausland findest du weiterhin über den Namen.
+
 ## 0.4.1 – 31.12.2026
 **Behoben**
 - Ein Update löscht nicht mehr den Offline-Speicher deiner anderen Apps, die im selben Browser laufen. Sie starten danach weiterhin ohne Internet.
