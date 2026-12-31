@@ -2,7 +2,7 @@
 
 Private Wetter- und Solar-App fürs iPhone (läuft auch auf iPad und PC). Sie zeigt das Wetter der nächsten 16 Tage, wie sicher die Prognose ist, und den erwarteten Ertrag der eigenen Solaranlage – nur mit frei zugänglichen Daten, ohne Konto und ohne eigenen Server.
 
-**Version:** 0.4.1 – was sich in jeder Version geändert hat, steht in [`CHANGELOG.md`](CHANGELOG.md).
+**Version:** 0.4.2 – was sich in jeder Version geändert hat, steht in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Was die App kann
 
@@ -34,7 +34,7 @@ Alle Einstellungen (Heimatort, Orte, Solaranlage) bleiben im Browser des Geräts
 | Prognose, Ensembles, Einstrahlung, Ortssuche | [Open-Meteo](https://open-meteo.com) (CC BY 4.0), u. a. mit Modellen des DWD (ICON) und des ECMWF |
 | Warnungen, Regen der nächsten 2 Stunden | [Deutscher Wetterdienst](https://www.dwd.de) über [Bright Sky](https://brightsky.dev) |
 | Regenradar | DWD-Kartendienst (`maps.dwd.de`, Ebene `Niederschlagsradar`) |
-| Karte | © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende, angezeigt mit [Leaflet](https://leafletjs.com) (BSD-2, liegt in `vendor/leaflet/`) |
+| Karte, Postleitzahlen | © [OpenStreetMap](https://www.openstreetmap.org/copyright)-Mitwirkende, angezeigt mit [Leaflet](https://leafletjs.com) (BSD-2, liegt in `vendor/leaflet/`) |
 
 Open-Meteo ist für nicht-kommerzielle Nutzung kostenlos.
 

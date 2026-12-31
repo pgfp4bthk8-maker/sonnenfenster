@@ -14,7 +14,7 @@ import {
   standText, summarizeEnsemble, confHtml, LEVEL_TEXT, rainSoon,
 } from './wx.js';
 
-export const APP_VERSION = '0.4.1';
+export const APP_VERSION = '0.4.2';
 const FRESH_MS = 15 * 60e3;   // so lange gilt eine Prognose als frisch
 const OLD_MS = 3 * 3600e3;    // ab hier wird der Zeitstempel hervorgehoben
 
@@ -723,7 +723,7 @@ function viewSettings() {
         <p style="margin:0 0 6px">Sonnenfenster ${APP_VERSION} – private Wetter- und Solar-App. Alle Einstellungen bleiben auf diesem Gerät.</p>
         <p class="muted" style="margin:0">Datenquellen: Wetter, Ensembles, Einstrahlung und Ortssuche von <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0) mit Modellen u. a. vom Deutschen Wetterdienst (ICON) und ECMWF;
         Warnungen und Radarwerte vom <a href="https://www.dwd.de" target="_blank" rel="noopener">Deutschen Wetterdienst</a> über <a href="https://brightsky.dev" target="_blank" rel="noopener">Bright Sky</a>;
-        Radar vom DWD; Karte © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende.</p>
+        Radar vom DWD; Karte und Postleitzahlen © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende.</p>
       </section>`,
     after: () => {
       wireSearch('sethome', (p) => {
@@ -783,13 +783,14 @@ function wireSearch(key, onPick) {
     const q = input.value.trim();
     if (q.length < 2) { out.innerHTML = ''; return; }
     const my = ++seq;
+    if (/^\d+$/.test(q) && q.length !== 5) { out.innerHTML = '<li class="muted small">Deutsche Postleitzahlen haben 5 Ziffern.</li>'; return; }
     out.innerHTML = '<li class="muted small">Suche …</li>';
     try {
       results = await api.searchPlaces(q);
       if (my !== seq) return;
       out.innerHTML = results.length
         ? results.map((r, i) => `<li><button class="grow" data-i="${i}"><b>${esc(r.name)}</b><span>${esc(r.info)}</span></button></li>`).join('')
-        : '<li class="muted small">Nichts gefunden. Anders schreiben oder Postleitzahl versuchen.</li>';
+        : `<li class="muted small">${/^\d+$/.test(q) ? 'Diese Postleitzahl gibt es in Deutschland nicht. Versuch es mit dem Ortsnamen.' : 'Nichts gefunden. Anders schreiben oder Postleitzahl versuchen.'}</li>`;
     } catch (e) {
       if (my === seq) out.innerHTML = `<li class="muted small">Suche nicht möglich: ${esc(e.message)}</li>`;
     }
