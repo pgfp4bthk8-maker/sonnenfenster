@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.4.1 – 31.12.2026
+**Behoben**
+- Ein Update löscht nicht mehr den Offline-Speicher deiner anderen Apps, die im selben Browser laufen. Sie starten danach weiterhin ohne Internet.
+
 ## 0.4.0 – 31.12.2026
 **Neu**
 - **Regen in den nächsten 2 Stunden:** Oben auf der Startseite steht jetzt z. B. „Regen ab ca. 15:30 Uhr, etwa 1 mm“ oder „Die nächsten 2 Stunden voraussichtlich trocken“. In Deutschland kommt die Angabe aus dem Radar des Deutschen Wetterdienstes, sonst aus dem Wettermodell. Ein Tipp darauf öffnet das Radar.

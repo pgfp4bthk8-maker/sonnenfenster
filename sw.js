@@ -1,7 +1,7 @@
 // Service Worker: hält die App selbst auf dem Gerät vor, damit sie auch ohne Internet startet.
 // Die Wetterdaten speichert die App selbst (localStorage) – hier geht es nur um die App-Dateien.
 // Bei jeder neuen Version CACHE hochzählen – dann lädt das iPhone die neuen Dateien still im Hintergrund.
-const CACHE = 'sonnenfenster-v0.4.0';
+const CACHE = 'sonnenfenster-v0.4.1';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/store.js', './js/api.js', './js/wx.js', './js/solar.js', './js/charts.js', './js/radar.js', './js/compass.js', './js/snapshot.js', './js/yield.js',
@@ -17,8 +17,9 @@ self.addEventListener('install', (e) => {
     .then(() => self.skipWaiting()));
 });
 
+// Nur eigene alte Stände löschen: Die anderen Apps unter derselben Internetadresse teilen sich diesen Speicher.
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('sonnenfenster-') && k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
