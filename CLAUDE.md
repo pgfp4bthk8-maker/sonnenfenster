@@ -35,7 +35,7 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
 | `js/compass.js` | Richtung einer Dachseite mit dem Handykompass messen (iPhone: `webkitCompassHeading`, Erlaubnis per `DeviceOrientationEvent.requestPermission()` direkt im Fingertipp; Android: `deviceorientationabsolute`) |
 | `sw.js` | Service Worker: App-Dateien offline (nur unter https registriert, also nicht beim lokalen Test) |
 | `tools/server.js` | Testserver ohne Zusatzpakete (auch alte Node-Versionen), Port 8010 |
-| `tools/make-icons.py` | Erzeugt `icons/` mit Pillow |
+| `tools/make-icons.py` | Erzeugt die PNGs in `icons/` aus der Vorlage `icons/icon.svg` (Edge ohne Fenster + Pillow) |
 
 ### Datenmodell (Einstellungen)
 
