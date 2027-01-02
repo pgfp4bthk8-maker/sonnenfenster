@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.6.2 – 02.01.2027
+**Einfacher zu bedienen**
+- **Legende im Regenradar:** Direkt unter der Karte steht jetzt, was die Farben bedeuten: leichter, mäßiger, starker und extremer Regen mit den Werten in mm pro Stunde, dazu Sonne und Wolken. Bisher war sie unter dem Regler versteckt und zeigte nur Zahlen.
+
 ## 0.6.1 – 02.01.2027
 **Neu**
 - **Neues App-Symbol:** ein Fenster mit Sonne und Wolke. Das iPhone tauscht das Symbol auf dem Home-Bildschirm meist nicht von selbst aus. Dafür die App dort löschen und über Safari neu hinzufügen. **Vorher unter *Mehr* eine Sicherung speichern**, denn beim Löschen gehen die Einstellungen verloren, und danach die Sicherung wieder einlesen.

@@ -41,6 +41,14 @@ const RGB = RAIN_COLORS.map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 
 const LEVEL = new Uint8Array(4000);
 for (let v = 1; v < 4000; v++) LEVEL[v] = LIMITS.filter((l) => v * 0.12 >= l).length;
 
+// Legende direkt unter der Karte: je Stufe die Farben aus RAIN_COLORS [Name, Bereich in mm/h, erste und letzte Farbe]
+const STEPS = [['leicht', 'bis 2', 0, 3], ['mäßig', '2 bis 10', 4, 7], ['stark', '10 bis 75', 8, 11], ['extrem', 'über 75', 12, 14]];
+const legend = () => `<div class="radar-legend" role="group" aria-label="Legende">
+      <div class="lhead"><b>Regen und Schnee</b><span>mm pro Stunde</span></div>
+      <div class="lsteps">${STEPS.map(([name, range, a, b]) => `<div style="flex:${b - a + 1}"><span class="lbar" aria-hidden="true">${RAIN_COLORS.slice(a, b + 1).map((c) => `<i style="background:#${c}"></i>`).join('')}</span><b>${name}</b><small>${range}</small></div>`).join('')}</div>
+      <div class="lsky" id="rsky"><span><i style="background:linear-gradient(90deg,#fff3c4,#ffd65c)"></i>Sonne</span><span><i style="background:linear-gradient(90deg,#e6e8eb,#a4a9b2)"></i>Wolken</span><span class="lhint">kräftiger = mehr</span></div>
+    </div>`;
+
 // Zahlen eines Zeitpunkts auspacken (base64, meist zlib-gepackt) und in Farbstufen umrechnen
 async function levels(frame, packed) {
   const raw = Uint8Array.from(atob(frame.data), (c) => c.charCodeAt(0));
@@ -171,15 +179,13 @@ export function mountRadar(root, place) {
   const L = window.L;
   root.innerHTML = `
     <div class="radar-wrap"><div id="map"></div><span id="rstatus" role="status"></span></div>
+    ${legend()}
     <div class="radar-ctl">
       <button class="iconbtn" id="rplay" aria-label="Abspielen">▶️</button>
       <input type="range" id="rslider" min="0" max="0" value="0" aria-label="Zeitpunkt">
       <div class="radar-time" id="rtime">…</div>
     </div>
-    <div class="radar-legend">
-      <div class="lrow"><span class="name">Regen</span>${[[0, '0,1'], [2, '0,4'], [4, '2'], [6, '5'], [8, '10'], [10, '30']].map(([i, l]) => `<i class="sw" style="background:#${RAIN_COLORS[i]}"></i>${l}`).join('')} mm/h</div>
-      <div id="rsky"><div class="lrow"><span class="name">Sonne</span><i class="scale" style="background:linear-gradient(90deg,#fff8e3,#ffd65c)"></i> schwach bis stark</div>
-      <div class="lrow"><span class="name">Wolken</span><i class="scale" style="background:linear-gradient(90deg,#f7f7f8,#b8bcc3)"></i> dünn bis dicht</div></div>
+    <div style="padding:0 14px">
       <button class="btn secondary block" id="rtoggle" aria-pressed="true" style="margin:8px 0"></button>
     </div>
     <p class="small muted" style="padding:0 14px">Der Regler zeigt die letzte Stunde und die Vorhersage für die nächsten etwa zwei Stunden. Der Regen ist vom Radar gemessen. Wolken und Sonne kommen aus dem Wettermodell und sind viel gröber: Sie zeigen, wo es eher sonnig oder trüb ist, keine einzelnen Wolken.</p>`;
