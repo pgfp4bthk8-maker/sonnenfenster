@@ -6,6 +6,7 @@
 
 import { fetchRadar, fetchSky } from './api.js';
 import { getCache, setCache } from './store.js';
+import { openSheet } from './sheet.js';
 
 // ---- Radarraster des DWD: 1 km je Feld, polarstereografisch (WGS84), Zeile 0 im Norden, Spalte 0 im Westen ----
 const ROWS = 1200, COLS = 1100;
@@ -16,6 +17,19 @@ const SCALE = A * Math.cos(60 * RAD) / Math.sqrt(1 - (E * Math.sin(60 * RAD)) **
 function toGrid(lat, lon) {
   const r = SCALE * tt(lat * RAD), l = (lon - 10) * RAD;
   return { col: r * Math.sin(l) + 543.19683521776402, row: r * Math.cos(l) - 3622.5888619310018 };
+}
+
+// Umkehrung: Zeile und Spalte -> [Breite, Länge]
+function lonLat(row, col) {
+  const x = col - 543.19683521776402, y = row + 3622.5888619310018, t = Math.hypot(x, y) / SCALE;
+  let p = Math.PI / 2 - 2 * Math.atan(t);
+  for (let i = 0; i < 6; i++) p = Math.PI / 2 - 2 * Math.atan(t * Math.pow((1 - E * Math.sin(p)) / (1 + E * Math.sin(p)), E / 2));
+  return [p / RAD, 10 + Math.atan2(x, y) / RAD];
+}
+// Umriss des Radargebiets (Deutschland und Umgebung)
+function radarEdge() {
+  const k = [0, 0.25, 0.5, 0.75], r = ROWS - 1, c = COLS - 1;
+  return [...k.map((f) => lonLat(0, f * c)), ...k.map((f) => lonLat(f * r, c)), ...k.map((f) => lonLat(r, c - f * c)), ...k.map((f) => lonLat(r - f * r, 0))];
 }
 
 const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2));
@@ -46,7 +60,7 @@ const STEPS = [['leicht', 'bis 2', 0, 3], ['mäßig', '2 bis 10', 4, 7], ['stark
 const legend = () => `<div class="radar-legend" role="group" aria-label="Legende">
       <div class="lhead"><b>Regen und Schnee</b><span>mm pro Stunde</span></div>
       <div class="lsteps">${STEPS.map(([name, range, a, b]) => `<div style="flex:${b - a + 1}"><span class="lbar" aria-hidden="true">${RAIN_COLORS.slice(a, b + 1).map((c) => `<i style="background:#${c}"></i>`).join('')}</span><b>${name}</b><small>${range}</small></div>`).join('')}</div>
-      <div class="lsky" id="rsky"><span><i style="background:linear-gradient(90deg,#fff3c4,#ffd65c)"></i>Sonne</span><span><i style="background:linear-gradient(90deg,#e6e8eb,#a4a9b2)"></i>Wolken</span><span class="lhint">kräftiger = mehr</span></div>
+      <div class="lsky" id="rsky"><span class="sw"><i style="background:linear-gradient(90deg,#fff3c4,#ffd65c)"></i>Sonne</span><span class="sw"><i style="background:linear-gradient(90deg,#e6e8eb,#a4a9b2)"></i>Wolken</span><button id="rtoggle" aria-pressed="true"></button></div>
     </div>`;
 
 // Zahlen eines Zeitpunkts auspacken (base64, meist zlib-gepackt) und in Farbstufen umrechnen
@@ -61,12 +75,6 @@ async function levels(frame, packed) {
 // Zeichenfläche für einen Ausschnitt: welcher Bildpunkt (Web-Mercator) gehört zu welchem Feld des Rasters?
 function makePlate(a) {
   // Grenzen in Länge/Breite: Das Raster liegt schräg, deshalb Ecken und Kantenmitten umrechnen
-  const lonLat = (row, col) => {
-    const x = col - 543.19683521776402, y = row + 3622.5888619310018, t = Math.hypot(x, y) / SCALE;
-    let p = Math.PI / 2 - 2 * Math.atan(t);
-    for (let i = 0; i < 6; i++) p = Math.PI / 2 - 2 * Math.atan(t * Math.pow((1 - E * Math.sin(p)) / (1 + E * Math.sin(p)), E / 2));
-    return [p / RAD, 10 + Math.atan2(x, y) / RAD];
-  };
   const mr = (a.top + a.bottom) / 2, mc = Math.max(a.left, Math.min(a.right, 543));
   const pts = [a.top, mr, a.bottom].flatMap((r) => [a.left, mc, a.right].map((c) => lonLat(r, c)));
   const south = Math.min(...pts.map((p) => p[0])), north = Math.max(...pts.map((p) => p[0]));
@@ -100,12 +108,18 @@ function drawRain(canvas, plate, lv) {
 
 // ---- Wolken und Sonne ----
 
-// Zwei Raster: fein rund um den Ort (rund 35 km), grob für ganz Deutschland (rund 100 km, erst wenn man herauszoomt)
+// Drei Raster: fein rund um den Ort (rund 35 km), mittel für Deutschland (rund 100 km) und grob für Europa (rund 250 km).
+// Die gröberen werden erst geladen, wenn man so weit herauszoomt. Zusammen 461 Punkte, frei sind 600 je Minute.
 const WIDE = { south: 45.6, north: 56.2, west: 1.5, east: 18.5, nx: 11, ny: 13 };
+// Um den Ort herum, auf 5 Grad gerundet (für Deutschland: 34 bis 66 Nord, 14 West bis 34 Ost). Weiter lässt sich die Karte nicht schieben.
+const farGrid = (p) => {
+  const la = Math.max(-60, Math.min(60, Math.round(p.lat / 5) * 5)), lo = Math.round(p.lon / 5) * 5;
+  return { south: la - 16, north: la + 16, west: lo - 24, east: lo + 24, nx: 16, ny: 13 };
+};
 const nearGrid = (p) => ({ south: p.lat - 1.6, north: p.lat + 1.6, west: p.lon - 2.4, east: p.lon + 2.4, nx: 10, ny: 11 });
 // Jeder Punkt zählt beim Anbieter als Abfrage. Deshalb eine Stunde auf dem Gerät merken, auch über einen Neustart.
-async function loadGrid(g) {
-  const id = g === WIDE ? 'himmel-weit' : 'himmel-nah', key = [g.south, g.west, g.nx, g.ny].map((v) => v.toFixed(2)).join();
+async function loadGrid(id, g) {
+  const key = [g.south, g.west, g.nx, g.ny].map((v) => v.toFixed(2)).join();
   const c = getCache(id);
   if (c && c.key === key && Date.now() - c.at < 3600e3) return c.data;
   const data = await fetchSky(g);
@@ -138,26 +152,26 @@ function sample(g, v, lat, lon) {
   return (v[i] * (1 - a) + v[i + 1] * a) * (1 - b) + (v[i + g.nx] * (1 - a) + v[i + g.nx + 1] * a) * b;
 }
 
-// Wolken (grau) und Sonne (gelb) zum Zeitpunkt t zeichnen; liefert die Grenzen der Zeichnung
-function drawSky(canvas, wideRaw, nearRaw, t) {
-  const wide = wideRaw && skyAt(wideRaw, t), near = nearRaw && skyAt(nearRaw, t), g = wide || near;
-  const y0 = mercY(g.south), y1 = mercY(g.north), W = wide ? 300 : 160, H = Math.round(W * (y1 - y0) / ((g.east - g.west) * RAD));
+// Wolken (grau) und Sonne (gelb) zum Zeitpunkt t zeichnen. raws: geladene Raster vom feinsten zum gröbsten.
+// Jedes Raster läuft am Rand weich aus: ins nächstgröbere, oder ins Durchsichtige. Liefert die Grenzen der Zeichnung.
+function drawSky(canvas, raws, t) {
+  const grids = raws.map((r) => skyAt(r, t)), g = grids[grids.length - 1];
+  const edge = grids.map((q) => [(q.north - q.south) * 0.08, (q.east - q.west) * 0.08]);
+  const y0 = mercY(g.south), y1 = mercY(g.north), W = [160, 300, 440][grids.length - 1], H = Math.round(W * (y1 - y0) / ((g.east - g.west) * RAD));
   canvas.width = W; canvas.height = H;
   const q = canvas.getContext('2d'), d = q.createImageData(W, H);
   for (let y = 0; y < H; y++) {
     const lat = latOf(y1 - (y + 0.5) / H * (y1 - y0));
     for (let x = 0; x < W; x++) {
       const lon = g.west + (x + 0.5) / W * (g.east - g.west);
-      let cloud = sample(g, g.cloud, lat, lon), sun = sample(g, g.sun, lat, lon), show = 1;
-      if (near) {
-        // Das feine Raster läuft zum Rand hin weich aus: ins grobe, oder ins Durchsichtige
-        const k = ease(Math.max(0, Math.min(1, (lat - near.south) / 0.4, (near.north - lat) / 0.4, (lon - near.west) / 0.6, (near.east - lon) / 0.6)));
-        if (!wide) show = k;
-        else if (k > 0) {
-          cloud += (sample(near, near.cloud, lat, lon) - cloud) * k;
-          sun += (sample(near, near.sun, lat, lon) - sun) * k;
-        }
+      let cloud = 0, sun = 0, show = 0;
+      for (let n = 0; n < grids.length && show < 0.999; n++) {
+        const r = grids[n], k = ease(Math.max(0, Math.min(1, (lat - r.south) / edge[n][0], (r.north - lat) / edge[n][0], (lon - r.west) / edge[n][1], (r.east - lon) / edge[n][1]))) * (1 - show);
+        if (k <= 0) continue;
+        cloud += sample(r, r.cloud, lat, lon) * k; sun += sample(r, r.sun, lat, lon) * k; show += k;
       }
+      if (!show) continue;
+      cloud /= show; sun /= show;
       const ac = 0.6 * cloud * cloud * (1 - 0.9 * sun), as = 0.85 * sun * (1 - ac), a = ac + as, i = (y * W + x) * 4;
       if (a <= 0) continue;
       d.data[i] = (140 * ac + 255 * as) / a; d.data[i + 1] = (147 * ac + 214 * as) / a; d.data[i + 2] = (158 * ac + 92 * as) / a; d.data[i + 3] = a * show * 255;
@@ -175,6 +189,15 @@ const MIN = 60e3;
 const pad2 = (n) => String(n).padStart(2, '0');
 const clock = (t) => { const d = new Date(t); return d.getHours() + ':' + pad2(d.getMinutes()); };
 
+// Erklärung hinter dem Info-Knopf
+export function radarInfo() {
+  const t = (x) => `<p class="sheet-text">${x}</p>`;
+  openSheet('So liest du das Radar',
+    t('<b>Zeit:</b> Der Schieber zeigt die letzte Stunde und die Vorhersage für die nächsten etwa zwei Stunden. ▶️ spielt alles ab.')
+    + t('<b>Regen und Schnee</b> sind vom Radar des Deutschen Wetterdienstes gemessen. Das reicht nur bis zur gestrichelten Linie rund um Deutschland. Dahinter kann es regnen, auch wenn nichts eingezeichnet ist.')
+    + t('<b>Sonne und Wolken</b> kommen aus dem Wettermodell und sind viel gröber: Je kräftiger die Farbe, desto mehr Sonne oder Wolken. Sie zeigen, wo es eher sonnig oder trüb ist, keine einzelnen Wolken. Weit herausgezoomt ist das Bild noch gröber.'));
+}
+
 export function mountRadar(root, place) {
   const L = window.L;
   root.innerHTML = `
@@ -184,32 +207,11 @@ export function mountRadar(root, place) {
       <button class="iconbtn" id="rplay" aria-label="Abspielen">▶️</button>
       <input type="range" id="rslider" min="0" max="0" value="0" aria-label="Zeitpunkt">
       <div class="radar-time" id="rtime">…</div>
-    </div>
-    <div style="padding:0 14px">
-      <button class="btn secondary block" id="rtoggle" aria-pressed="true" style="margin:8px 0"></button>
-    </div>
-    <p class="small muted" style="padding:0 14px">Der Regler zeigt die letzte Stunde und die Vorhersage für die nächsten etwa zwei Stunden. Der Regen ist vom Radar gemessen. Wolken und Sonne kommen aus dem Wettermodell und sind viel gröber: Sie zeigen, wo es eher sonnig oder trüb ist, keine einzelnen Wolken.</p>`;
+    </div>`;
 
   if (!L) { root.querySelector('#map').innerHTML = '<p class="notice">Die Karte konnte nicht geladen werden.</p>'; return () => {}; }
 
-  // Kartenhöhe = Platz bis zur Menüleiste, abzüglich Legende und Regler. Gemessen statt gerechnet: passt auch mit
-  // Adressleiste, Rand am iPhone und großer Schrift.
-  const box = root.querySelector('#map'), ctl = root.querySelector('.radar-ctl'), tabs = document.getElementById('tabs');
-  let map = null;
-  function fit() {
-    if (window.scrollY > 4) return; // beim Scrollen klappt Safari die Adressleiste ein: Karte dabei nicht springen lassen
-    const m = box.getBoundingClientRect(), below = ctl.getBoundingClientRect().bottom - m.bottom;
-    const h = Math.max(170, Math.floor(tabs.getBoundingClientRect().top - m.top - below - 8));
-    if (Math.abs(h - m.height) < 1) return;
-    box.style.height = h + 'px';
-    if (map) map.invalidateSize({ animate: false });
-  }
-  fit();
-  const watch = new ResizeObserver(fit);
-  [root.querySelector('.radar-legend'), ctl, tabs].forEach((x) => watch.observe(x));
-  window.addEventListener('resize', fit);
-
-  map = L.map('map', { zoomControl: false, attributionControl: true }).setView([place.lat, place.lon], 8);
+  const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([place.lat, place.lon], 8);
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
   L.control.zoom({ position: 'topright' }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -217,6 +219,13 @@ export function mountRadar(root, place) {
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Radar © <a href="https://www.dwd.de">DWD</a> · Wolken: <a href="https://open-meteo.com/">Open-Meteo</a>',
   }).addTo(map);
   L.circleMarker([place.lat, place.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#1b64be', fillOpacity: 1, pane: 'markerPane' }).addTo(map);
+
+  // Nicht weiter schieben, als es Wolkendaten gibt
+  const far = farGrid(place);
+  map.setMaxBounds([[far.south, far.west], [far.north, far.east]]);
+  map.options.maxBoundsViscosity = 1;
+  // Radargrenze: dahinter gibt es keine Regendaten, das darf nicht nach „trocken“ aussehen
+  const edge = L.polygon(radarEdge(), { pane: 'markerPane', fill: false, color: '#33475c', weight: 1.5, dashArray: '5 5', interactive: false }).addTo(map);
 
   const slider = root.querySelector('#rslider'), label = root.querySelector('#rtime'), status = root.querySelector('#rstatus'), play = root.querySelector('#rplay');
   const toggle = root.querySelector('#rtoggle'), skyLegend = root.querySelector('#rsky');
@@ -227,6 +236,9 @@ export function mountRadar(root, place) {
     const c = document.createElement('canvas');
     return { c, layer: L.svgOverlay(c, [[0, 0], [1, 1]], { interactive: false, zIndex: z, className: 'radar-canvas' }).addTo(map) };
   };
+  // Die Seite füllt genau den Platz bis zur Menüleiste (CSS .radar-page); ändert er sich, zieht die Karte nach
+  const watch = new ResizeObserver(() => map.invalidateSize({ animate: false }));
+  watch.observe(root.querySelector('#map'));
   const skyO = overlay(1), rainO = overlay(2);
 
   // ---- Regen ----
@@ -273,24 +285,27 @@ export function mountRadar(root, place) {
     } catch (e) { state = 'Bild fehlt'; updateStatus(); }
   }
 
-  function updateStatus() { status.textContent = state; }
+  function updateStatus() { status.textContent = state || (edge.getBounds().contains(map.getBounds()) ? '' : 'Regen nur innerhalb der Linie'); }
 
   // ---- Wolken und Sonne ----
-  const near = nearGrid(place), nearOk = toGrid(place.lat, place.lon), covered = nearOk.row > 0 && nearOk.row < ROWS && nearOk.col > 0 && nearOk.col < COLS;
-  let wideData = null, nearData = null, skyState = 'lädt', skyOn = skyWanted(), painted = '', retries = 0;
+  // Vom feinsten zum gröbsten; das mittlere nur, wenn der Ort darin liegt
+  const inWide = place.lat > WIDE.south + 1 && place.lat < WIDE.north - 1 && place.lon > WIDE.west + 1 && place.lon < WIDE.east - 1;
+  const grids = [['himmel-nah', nearGrid(place)], ...(inWide ? [['himmel-weit', WIDE]] : []), ['himmel-fern', farGrid(place)]].map(([id, g]) => ({ id, g, data: null, busy: false }));
+  let skyState = 'lädt', skyOn = skyWanted(), painted = '', retries = 0;
 
   async function loadSky() {
     if (!skyOn) return;
-    const v = view(), needWide = !covered || v.south < near.south + 0.3 || v.north > near.north - 0.3 || v.west < near.west + 0.4 || v.east > near.east - 0.4;
-    const jobs = [];
-    if (covered && !nearData) jobs.push(loadGrid(near).then((d) => { nearData = d; }));
-    if (needWide && !wideData) jobs.push(loadGrid(WIDE).then((d) => { wideData = d; }));
+    const v = view();
+    // Gröber als nötig wird nicht geladen: ein Raster nur, wenn der Ausschnitt über das nächstfeinere hinausragt
+    const out = (g) => { const a = (g.north - g.south) * 0.08, b = (g.east - g.west) * 0.08; return v.south < g.south + a || v.north > g.north - a || v.west < g.west + b || v.east > g.east - b; };
+    const jobs = grids.filter((x, i) => !x.data && !x.busy && (i === 0 || out(grids[i - 1].g)));
     if (!jobs.length) return;
-    await Promise.allSettled(jobs);
+    jobs.forEach((x) => { x.busy = true; });
+    const done = await Promise.allSettled(jobs.map((x) => loadGrid(x.id, x.g).then((d) => { x.data = d; }).finally(() => { x.busy = false; })));
     if (!alive) return;
-    skyState = nearData || wideData ? 'da' : 'fehlt';
+    skyState = grids.some((x) => x.data) ? 'da' : 'fehlt';
     // Nach einer Minute noch einmal versuchen (z. B. zu viele Abfragen in kurzer Zeit), höchstens zweimal
-    if (skyState === 'fehlt' && retries++ < 2) setTimeout(() => { if (alive) loadSky(); }, 65e3);
+    if (done.some((r) => r.status === 'rejected') && retries++ < 2) setTimeout(() => { if (alive) loadSky(); }, 65e3);
     painted = '';
     updateToggle(); paintSky();
   }
@@ -299,17 +314,17 @@ export function mountRadar(root, place) {
   function paintSky() {
     const f = frames[cur], t = Math.round((f ? f.t : Date.now()) / (15 * MIN)) * 15 * MIN;
     skyO.layer.setOpacity(skyOn ? 1 : 0);
-    if (!skyOn || painted === String(t) || !(nearData || wideData)) return;
-    skyO.layer.setBounds(L.latLngBounds(drawSky(skyO.c, wideData, nearData, t)));
+    if (!skyOn || painted === String(t) || !grids.some((x) => x.data)) return;
+    skyO.layer.setBounds(L.latLngBounds(drawSky(skyO.c, grids.filter((x) => x.data).map((x) => x.data), t)));
     painted = String(t);
   }
 
   function updateToggle() {
     toggle.disabled = skyOn && skyState !== 'da';
     toggle.setAttribute('aria-pressed', String(skyOn));
-    toggle.textContent = !skyOn ? 'Wolken und Sonne zeigen' : skyState === 'lädt' ? 'Wolken und Sonne werden geladen …'
-      : skyState === 'fehlt' ? 'Wolken und Sonne gerade nicht verfügbar' : 'Wolken und Sonne ausblenden';
-    skyLegend.classList.toggle('hidden', !skyOn || skyState === 'fehlt');
+    toggle.textContent = !skyOn ? 'Sonne und Wolken zeigen' : skyState === 'lädt' ? 'wird geladen …' : skyState === 'fehlt' ? 'Sonne und Wolken nicht verfügbar' : 'ausblenden';
+    toggle.setAttribute('aria-label', skyOn && skyState === 'da' ? 'Sonne und Wolken ausblenden' : toggle.textContent);
+    skyLegend.classList.toggle('off', !skyOn || skyState === 'fehlt');
   }
   toggle.addEventListener('click', () => {
     skyOn = !skyOn;
@@ -326,11 +341,11 @@ export function mountRadar(root, place) {
   }
   slider.addEventListener('input', () => show(Number(slider.value)));
   play.addEventListener('click', togglePlay);
-  map.on('moveend', () => { loadRain(); loadSky(); });
+  map.on('moveend', () => { if (!alive) return; updateStatus(); loadRain(); loadSky(); });
 
   updateToggle();
   loadRain();
   loadSky();
 
-  return () => { alive = false; if (timer) clearInterval(timer); watch.disconnect(); window.removeEventListener('resize', fit); map.remove(); };
+  return () => { alive = false; if (timer) clearInterval(timer); watch.disconnect(); map._animatingZoom = false; map.remove(); }; // sonst rechnet Leaflet einen laufenden Zoom ohne Karte zu Ende
 }

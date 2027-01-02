@@ -5,7 +5,7 @@ import * as store from './store.js';
 import * as api from './api.js';
 import { computeSolar, bestWindow, solarKey, dayOf, sideKwAt, suggestCorrections, snapForecast, SNAP_MIN, SNAP_GOOD } from './solar.js';
 import { timeChart, dayCurve } from './charts.js';
-import { mountRadar } from './radar.js';
+import { mountRadar, radarInfo } from './radar.js';
 import { openCompass, dirName } from './compass.js';
 import { openSnapshot } from './snapshot.js';
 import { brief } from './brief.js';
@@ -19,7 +19,7 @@ import {
   standText, summarizeEnsemble, confHtml, LEVEL_TEXT, rainSoon,
 } from './wx.js';
 
-export const APP_VERSION = '0.6.3';
+export const APP_VERSION = '0.6.4';
 const FRESH_MS = 15 * 60e3;   // so lange gilt eine Prognose als frisch
 const OLD_MS = 3 * 3600e3;    // ab hier wird der Zeitstempel hervorgehoben
 
@@ -769,7 +769,7 @@ function viewSolar() {
 function viewRadar() {
   const p = currentPlace();
   return {
-    html: `<header class="top slim"><span class="place"><b>📡 Regenradar</b><span>${esc(p.name)}</span></span></header><div id="radar"></div>`,
+    html: `<div class="radar-page"><header class="top slim"><span class="place"><b>📡 Regenradar</b><span>${esc(p.name)}</span></span><button class="iconbtn" data-act="radarinfo" aria-label="Erklärung zum Radar">ℹ️</button></header><div id="radar"></div></div>`,
     after: () => { cleanup = mountRadar(document.getElementById('radar'), p); },
   };
 }
@@ -1078,6 +1078,8 @@ document.addEventListener('click', (e) => {
     const p = location.hash.startsWith('#/solar') ? S.home : currentPlace();
     refresh(p, true);
     if (p.id === 'gps') followGps(true);
+  } else if (act === 'radarinfo') {
+    radarInfo();
   } else if (act === 'detail') {
     const d = dataFor(currentPlace());
     if (d) openDetail(b.dataset.id, d, localNow(d.forecast.utc_offset_seconds));
