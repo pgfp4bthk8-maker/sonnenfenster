@@ -1,5 +1,20 @@
 # Änderungen
 
+## 0.6.0 – 02.01.2027
+**Neu**
+- **Wetterbericht in Worten:** Ganz oben steht jetzt in zwei, drei Sätzen, was wichtig ist, z. B. „Regen von 15 bis 19 Uhr“ oder „Das sind 9° mehr als gestern“. Abends geht es um die Nacht und den nächsten Tag. Dazu höchstens drei Tipps: Glätte, Gewitter, Sturmböen, Frost, Hitze, Sonnenschutz, Pollen oder die beste Zeit für draußen.
+- **Jetzt im Detail:** Kacheln für gefühlte Temperatur, UV-Index, Wind, Luftqualität, Pollen, Luftfeuchte, Luftdruck, Sicht, Sonne und Mond. Jede sagt in Worten, was der Wert bedeutet. Antippen zeigt Verlauf und Erklärung. Darunter steht, was die nächste Wetterstation wirklich gemessen hat.
+- **Mehr in der Tagesansicht:** Nacht, Vormittag, Nachmittag und Abend auf einen Blick, Sonne pro Stunde, Wind mit Böen, UV-Index und die für die Jahreszeit üblichen Temperaturen.
+- **Wetterdienste im Vergleich:** In der Tagesansicht aufklappen und sehen, was Deutschland, Europa, Frankreich und die USA vorhersagen und wer bei dir in den letzten 14 Tagen am besten lag.
+- **Mein Standort:** Unter *Orte* zeigt „🧭 Meinen Standort verwenden“ das Wetter dort, wo du gerade bist. Der Standort wird auf rund 1 km gerundet.
+- **Startseite anpassen:** Unter *Mehr* kannst du Abschnitte ausblenden und umsortieren.
+
+**Einfacher zu bedienen**
+- Die oberste Karte trägt die Farbe des Himmels: blau, grau oder nachtdunkel.
+- Ganz oben nach unten ziehen lädt neu. In der Tagesansicht wechselt seitliches Wischen den Tag (nicht über den Diagrammen, dort liest du Werte ab).
+- Die Ortsliste zeigt für jeden Ort das aktuelle Wetter.
+- Ein neuer Ort erscheint schneller: Das Wetter kommt sofort, Warnungen, Solar und der Rest folgen kurz danach.
+
 ## 0.5.0 – 31.12.2026
 **Neu**
 - **Nächste 24 Stunden als Kurve:** Die Temperatur siehst du jetzt als Linie, mit Wettersymbolen darüber und dem Niederschlag als Balken darunter. Darüber steht, wann es am wärmsten und am kältesten wird. Antippen zeigt die Werte jeder Stunde.
