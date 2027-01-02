@@ -257,10 +257,14 @@ input[type=text], input[type=search], input[type=number], select {
   #radar { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 3fr) minmax(0, 2fr); column-gap: 24px; }
   .radar-wrap { grid-column: 1 / -1; min-height: 100px; }
   #radar .radar-legend { padding-bottom: 5px; }
+  #rticks span:nth-child(3) { display: none; }
 }
 #map { height: 100%; background: var(--card-2); }
 .radar-ctl { display: flex; align-items: center; gap: 10px; padding: 2px 0 8px; }
-.radar-ctl input[type=range] { flex: 1; accent-color: var(--accent); min-height: 44px; }
+.radar-ctl .rtrack { flex: 1; min-width: 0; }
+.radar-ctl input[type=range] { display: block; width: 100%; margin: 0; accent-color: var(--accent); height: 44px; }
+#rticks { position: relative; height: 14px; margin-top: -9px; font-size: .7rem; color: var(--text-2); }
+#rticks span { position: absolute; left: calc(12px + var(--p) * (100% - 24px)); transform: translateX(-50%); white-space: nowrap; line-height: 14px; }
 .radar-time { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 7.5em; }
 .radar-time small { display: block; font-weight: 400; font-size: .75rem; color: var(--text-2); }
 .radar-wrap { position: relative; }

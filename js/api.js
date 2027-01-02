@@ -143,7 +143,7 @@ export async function fetchRadar(a) {
   }) };
 }
 
-// Bewölkung und direkte Sonne aus dem Wettermodell für viele Punkte auf einmal (Raster für die Radarkarte).
+// Bewölkung, direkte Sonne und Niederschlag aus dem Wettermodell für viele Punkte auf einmal (Raster für die Radarkarte).
 // g: { south, north, west, east, nx, ny }. Reihenfolge der Punkte: zeilenweise ab Nordwest.
 // Jeder Punkt zählt bei Open-Meteo als eine Abfrage (frei: 600 je Minute, 10.000 am Tag) – Raster klein halten.
 export async function fetchSky(g) {
@@ -153,14 +153,14 @@ export async function fetchSky(g) {
     lo.push((((g.west + (g.east - g.west) * x / (g.nx - 1)) % 360 + 540) % 360 - 180).toFixed(2));
   }
   const j = await getJSON(FC + '?latitude=' + la.join(',') + '&longitude=' + lo.join(',') + '&' + qs({
-    hourly: 'cloud_cover_low,cloud_cover_mid,cloud_cover_high,direct_radiation,terrestrial_radiation',
-    past_hours: 2, forecast_hours: 5, timezone: 'UTC',
+    hourly: 'cloud_cover_low,cloud_cover_mid,cloud_cover_high,direct_radiation,terrestrial_radiation,precipitation',
+    past_hours: 2, forecast_hours: 27, timezone: 'UTC',
   }));
-  const pick = (k) => j.map((p) => p.hourly[k]);
+  const pick = (k, f = 1) => j.map((p) => p.hourly[k].map((v) => Math.round(v * f) / f)); // gerundet, damit es in den Gerätespeicher passt
   return {
     ...g, times: j[0].hourly.time.map((t) => Date.parse(t + 'Z')),
     low: pick('cloud_cover_low'), mid: pick('cloud_cover_mid'), high: pick('cloud_cover_high'),
-    sun: pick('direct_radiation'), top: pick('terrestrial_radiation'),
+    sun: pick('direct_radiation'), top: pick('terrestrial_radiation'), rain: pick('precipitation', 10),
   };
 }
 
