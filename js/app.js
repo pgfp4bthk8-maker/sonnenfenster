@@ -19,7 +19,7 @@ import {
   standText, summarizeEnsemble, confHtml, LEVEL_TEXT, rainSoon,
 } from './wx.js';
 
-export const APP_VERSION = '0.6.4';
+export const APP_VERSION = '0.7.0';
 const FRESH_MS = 15 * 60e3;   // so lange gilt eine Prognose als frisch
 const OLD_MS = 3 * 3600e3;    // ab hier wird der Zeitstempel hervorgehoben
 

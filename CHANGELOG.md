@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.7.0 – 02.01.2027
+**Neu**
+- **Regenradar mit 24 Stunden Vorhersage:** Der Schieber reicht jetzt bis morgen um dieselbe Zeit. Die ersten zwei Stunden kommen wie bisher vom Radar in 5-Minuten-Schritten. Danach kommt der Regen stündlich aus dem Wettermodell. Das ist viel gröber und zeigt, wann und wo ungefähr Regen kommt, aber keine einzelnen Schauer. Die App schreibt dann „grobe Vorhersage“ dazu.
+- **Zeitskala am Schieber:** Unter dem Schieber siehst du, wo „jetzt“, „+2 h“, „+12 h“ und „+24 h“ liegen.
+- **Regen auch außerhalb des Radars:** In der groben Vorhersage siehst du den Regen für ganz Europa, und auch für Orte ohne Radar, zum Beispiel in Übersee.
+
 ## 0.6.4 – 02.01.2027
 **Neu**
 - **Wolken und Sonne für ganz Europa:** Zoomst du im Regenradar heraus, siehst du sie jetzt auch rund um Deutschland statt nur darüber. Das Bild ist dort gröber.
