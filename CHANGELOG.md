@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.6.4 – 02.01.2027
+**Neu**
+- **Wolken und Sonne für ganz Europa:** Zoomst du im Regenradar heraus, siehst du sie jetzt auch rund um Deutschland statt nur darüber. Das Bild ist dort gröber.
+- **Grenze des Radars:** Eine gestrichelte Linie zeigt, wie weit die Regendaten reichen. Dahinter kann es regnen, auch wenn nichts eingezeichnet ist.
+
+**Einfacher zu bedienen**
+- **Radar ohne Scrollen:** Karte, Legende und Zeitschieber füllen jetzt genau den Bildschirm und sind immer zusammen zu sehen. Die Erklärungen stehen hinter dem Knopf ℹ️.
+
 ## 0.6.3 – 02.01.2027
 **Behoben**
 - **Regenradar ohne Scrollen:** Die Karte ist jetzt immer genau so hoch, dass Legende und Zeitregler darunter zu sehen sind, auch in Safari mit Adressleiste und bei großer Schrift.

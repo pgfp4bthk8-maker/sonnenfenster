@@ -150,7 +150,7 @@ export async function fetchSky(g) {
   const la = [], lo = [];
   for (let y = 0; y < g.ny; y++) for (let x = 0; x < g.nx; x++) {
     la.push((g.north - (g.north - g.south) * y / (g.ny - 1)).toFixed(2));
-    lo.push((g.west + (g.east - g.west) * x / (g.nx - 1)).toFixed(2));
+    lo.push((((g.west + (g.east - g.west) * x / (g.nx - 1)) % 360 + 540) % 360 - 180).toFixed(2));
   }
   const j = await getJSON(FC + '?latitude=' + la.join(',') + '&longitude=' + lo.join(',') + '&' + qs({
     hourly: 'cloud_cover_low,cloud_cover_mid,cloud_cover_high,direct_radiation,terrestrial_radiation',
