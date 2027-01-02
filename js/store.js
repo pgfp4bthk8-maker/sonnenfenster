@@ -8,7 +8,16 @@ const CACHE = 'sonnenfenster.cache.';
 export const SCHEMA = 1;
 
 export function defaults() {
-  return { schema: SCHEMA, home: null, places: [], current: 'home', pv: { sides: [], loss: 14, snaps: [], days: [] }, backup: { at: null, key: '', snooze: 0 } };
+  return { schema: SCHEMA, home: null, places: [], current: 'home', pv: { sides: [], loss: 14, snaps: [], days: [] }, backup: { at: null, key: '', snooze: 0 }, view: normView(null) };
+}
+
+// Abschnitte der Startseite (seit 0.6.0): order = Reihenfolge, hidden = ausgeblendet. Der oberste Teil (aktuelles Wetter) steht fest.
+export const CARDS = ['hours', 'solar', 'days', 'details'];
+function normView(v) {
+  const list = (x) => [...new Set((Array.isArray(x) ? x : []).filter((c) => CARDS.includes(c)))];
+  const order = list(v && v.order);
+  // Abschnitte, die es beim Speichern noch nicht gab, kommen ans Ende
+  return { order: order.concat(CARDS.filter((c) => !order.includes(c))), hidden: list(v && v.hidden) };
 }
 
 const num = (v, lo, hi, dflt) => {
@@ -94,7 +103,7 @@ export function normalize(s) {
   // Letzte Sicherung (seit 0.4.0): at = Zeitpunkt, key = Prüfsumme des Inhalts, snooze = bis dahin nicht erinnern
   const b = s.backup && typeof s.backup === 'object' ? s.backup : {};
   const backup = { at: Number.isFinite(b.at) && b.at > 0 ? b.at : null, key: String(b.key || '').slice(0, 20), snooze: num(b.snooze, 0, 1e15, 0) };
-  return { schema: SCHEMA, home, places, current, pv: { sides, loss, snaps, days }, backup };
+  return { schema: SCHEMA, home, places, current, pv: { sides, loss, snaps, days }, backup, view: normView(s.view) };
 }
 
 export function load() {
@@ -133,12 +142,17 @@ export function dropCaches(keepId) {
     .forEach((k) => localStorage.removeItem(k));
 }
 
+// Gespeichertes Wetter eines entfernten Ortes wegräumen
+export function dropPlace(id) {
+  ['', 'normal-', 'modelle-', 'treffer-'].forEach((k) => { delete mem[k + id]; try { localStorage.removeItem(CACHE + k + id); } catch (e) { /* nichts zu tun */ } });
+}
+
 // ---- Sicherung als Datei ----
 // Prüfsumme über alles, was in eine Sicherung gehört und was der Nutzer selbst eingetragen hat.
 // Automatisch gemerkte Prognosen ohne Ertrag zählen nicht, sonst wäre jeden Tag „etwas geändert“.
 export function backupKey(s) {
   const n = normalize(s);
-  const text = JSON.stringify([n.home, n.places, n.pv.sides, n.pv.loss, n.pv.snaps, n.pv.days.filter((x) => x.m !== null)]);
+  const text = JSON.stringify([n.home, n.places.filter((p) => p.id !== 'gps'), n.pv.sides, n.pv.loss, n.pv.snaps, n.pv.days.filter((x) => x.m !== null)]);
   let h = 5381;
   for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
   return h.toString(36);

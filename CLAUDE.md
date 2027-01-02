@@ -24,6 +24,11 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
 | `js/wx.js` | Wettercodes → Text/Symbol, deutsche Zahlen und Datumsangaben, Ensemble-Auswertung (Zuverlässigkeit) |
 | `js/solar.js` | PV-Rechnung je Dachseite, Summen, Spanne aus Ensemble, beste Stunden |
 | `js/charts.js` | SVG-Diagramme ohne Bibliothek (Linie, Fläche mit Band, Balken), Antippen zeigt Werte |
+| `js/brief.js` | Wetterbericht in Worten und Tipps (`brief`), reine Rechnung ohne Seite und Netz; vor 18 Uhr für heute, danach für Nacht und morgen |
+| `js/scales.js` | Stufen und Bedeutung: UV (BfS), Luftindex, Pollen (MeteoSchweiz), Taupunkt, Sicht, Windstärke, Mondphase |
+| `js/details.js` | Kacheln „Jetzt im Detail“ und die Fenster dahinter |
+| `js/models.js` | Wetterdienste im Vergleich, Trefferquote; `kept()` merkt selten geladene Zusatzdaten je Ort |
+| `js/sheet.js` | Fenster von unten (`openSheet`, `closeSheet`) |
 | `js/radar.js` | Leaflet-Karte, darüber Regen (Radarwerte des DWD) sowie Wolken und Sonne (Wettermodell) in eigenen Farben |
 | `js/snapshot.js` | Eingabefenster für die Momentaufnahme (Watt je Dachseite aus der Wechselrichter-App) |
 | `js/yield.js` | Tagesvergleich: Prognose je Tag merken, Ertrag eintragen, Abweichung |
@@ -44,7 +49,8 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
         snaps: [{ at, t, m: { sideId: W }, f: { sideId: W },   // Momentaufnahmen: gemessen / erwartet ohne Korrektur
                  c: { sideId: [kwp, tilt, azimuth] }, loss }],     // Anlagendaten bei der Aufnahme
         days: [{ d, f, lo, hi, t, m }] },                  // Tagesvergleich: Prognose (kWh), Spanne, Ortszeit der Prognose, gemessen oder null
-  backup: { at, key, snooze } }   // letzte Sicherung, Prüfsumme des Inhalts, nicht erinnern bis
+  backup: { at, key, snooze },   // letzte Sicherung, Prüfsumme des Inhalts, nicht erinnern bis
+  view: { order, hidden } }   // Abschnitte der Startseite ('hours','solar','days','details'), seit 0.6.0
 ```
 
 ## Fachliches – wichtig beim Weiterbauen
@@ -67,6 +73,13 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
 - **Wolken und Sonne auf der Radarkarte:** `fetchSky`, Punktraster aus dem Wettermodell (fein um den Ort, grob erst beim Herauszoomen; 1 Stunde auf dem Gerät gemerkt als `sonnenfenster.cache.himmel-nah`/`-weit`; ein-/ausgeblendet über `sonnenfenster.radarsky`). Jeder Punkt zählt bei Open-Meteo als Abfrage (600 je Minute, 10.000 am Tag frei) – Raster klein halten.
 - **Sonnenstunden:** `sunOf` in `app.js` aus Open-Meteos `sunshine_duration` (Tageswert); Balken in der Tagesliste = Anteil an der Zeit zwischen Sonnenaufgang und -untergang.
 - **Nächste 24 Stunden:** `dayCurve` in `charts.js`; Temperatur und Niederschlag in zwei Feldern übereinander, keine zweite y-Achse.
+- **Gestern ist dabei (seit 0.6.0):** `fetchForecast` holt `past_days: 1` (Vergleich, Luftdruck). `daily.time[0]` ist also gestern – nie Index 0 für heute nehmen, immer über das Datum suchen.
+- **Zusatzdaten:** `refresh` lädt auch Luft/Pollen (`fetchAir`), Station (`fetchStation`, nur Deutschland und Umgebung) und übliche Werte (`fetchNormals`, ERA5 30 Jahre, 250 KB, ein halbes Jahr gemerkt). Jede Quelle darf ausfallen. Bright Sky nimmt höchstens 4 Nachkommastellen bei Koordinaten (sonst HTTP 422 möglich). Cache-Schlüssel: `normal-<ort>`, `modelle-<ort>` (2 h), `treffer-<ort>` (20 h).
+- **Erster Start eines Ortes:** Zuerst wird nur die Prognose gespeichert (`partial: true`) und gezeigt, der Rest ersetzt sie. `partial` gilt immer als veraltet.
+- **Eigener Standort:** Ort mit `id: 'gps'`, auf 2 Nachkommastellen gerundet, zählt nicht für die Sicherungs-Erinnerung. Von selbst nachgeführt nur mit vorhandener Erlaubnis und ab 2 km.
+- **Trefferquote:** `fetchSkill` vergleicht die Vorhersage vom Vortag (Previous-Runs-API) mit der Station, gemeinsamer Versatz aller Modelle herausgerechnet.
+- **Oberste Karte:** Farben `.sky-…` in `app.css`, Schrift immer weiß; neue Farben mit Kontrast ≥ 4,5 zu Weiß wählen.
+- **Gesten:** Ziehen zum Neuladen und Wischen zwischen Tagen am Ende von `app.js`; nie über Diagrammen, Karte oder am Bildschirmrand.
 - **Cache:** Prognose gilt 15 min als frisch; ab 3 h wird „Stand“ hervorgehoben. Ändert sich die Solaranlage oder der Heimatort, wird neu geladen (`solarKey`).
 
 ## Testen

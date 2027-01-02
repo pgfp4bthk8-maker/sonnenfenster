@@ -182,7 +182,7 @@ export function dayCurve(el, o) {
     i = k;
   }
   s += '<g class="grid axis">';
-  if (lo < 0 && hi > 0) s += `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke-dasharray="4 3"/><text x="${W}" y="${Y(0) - 4}" text-anchor="end">0°</text>`;
+  if (lo < 0 && hi > 0) s += `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke-dasharray="4 3"/>`;
   const mid = o.hours.findIndex((x, i) => i > 0 && x.h === 0);
   if (mid > 0) s += `<line x1="${X(mid)}" x2="${X(mid)}" y1="30" y2="${base}"/>`;
   if (wet) s += `<line x1="0" x2="${W}" y1="${rBottom}" y2="${rBottom}"/>`;
@@ -193,6 +193,10 @@ export function dayCurve(el, o) {
   s += '</g>';
 
   const pts = o.hours.map((x, i) => [X(i), Y(x.temp)]), d = smoothPath(pts);
+  if (lo < 0 && hi > 0) { // „0°“ an der Seite beschriften, an der die Kurve weiter weg ist
+    const left = Math.abs(Y(temps[0]) - Y(0)) > Math.abs(Y(temps[n - 1]) - Y(0));
+    s += `<g class="axis"><text x="${left ? 0 : W}" y="${Y(0) + 12}" text-anchor="${left ? 'start' : 'end'}">0°</text></g>`;
+  }
   s += `<path d="${d} L${X(n - 1)},${bottom + 8} L${X(0)},${bottom + 8} Z" fill="var(--c-temp)" opacity=".13"/>`;
   s += `<path d="${d}" fill="none" stroke="var(--c-temp)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
   o.hours.forEach((x, i) => {

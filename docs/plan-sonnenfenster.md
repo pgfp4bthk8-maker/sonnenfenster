@@ -20,9 +20,10 @@ Abgestimmt am 08.12.2026 im Interview mit dem Nutzer.
 
 ## Bewusst später oder gar nicht
 
-- Vergleich mit dem echten Ertrag (von Hand oder automatisch über den Wechselrichter)
-- Pollenflug, UV-Index, Rückblick auf vergangene Tage
-- Wetter am aktuellen GPS-Standort
+- Ertrag automatisch aus dem Wechselrichter holen (von Hand seit 0.4.0)
+- Rückblick auf vergangene Tage (Pollen, UV-Index und eigener Standort seit 0.6.0)
+- Widgets auf dem Home-Bildschirm (kann eine Web-App nicht)
+- Blitzkarte (keine freie Quelle gefunden)
 - Eigene iPad-Ansicht
 - Push-Benachrichtigungen bei Unwetter (bräuchte einen eigenen Server)
 

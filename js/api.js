@@ -1,7 +1,9 @@
 // Datenquellen. Alle frei nutzbar, ohne Konto und ohne Schlüssel:
 // - Open-Meteo (open-meteo.com): Prognose, Ensembles, Einstrahlung, Ortssuche – CC BY 4.0
 // - Bright Sky (brightsky.dev): amtliche Warnungen und Radarwerte des Deutschen Wetterdienstes
-// - OpenStreetMap (nominatim.openstreetmap.org): deutsche Postleitzahlen – ODbL
+// - OpenStreetMap (nominatim.openstreetmap.org): deutsche Postleitzahlen, Name des eigenen Standorts – ODbL
+
+import { POLLEN_KEYS } from './scales.js';
 
 const FC = 'https://api.open-meteo.com/v1/forecast';
 const ENS = 'https://ensemble-api.open-meteo.com/v1/ensemble';
@@ -9,6 +11,12 @@ const GEO = 'https://geocoding-api.open-meteo.com/v1/search';
 const PLZ = 'https://nominatim.openstreetmap.org/search';
 const ALERTS = 'https://api.brightsky.dev/alerts';
 const RAIN = 'https://api.brightsky.dev/radar';
+const STATION = 'https://api.brightsky.dev/current_weather';
+const WEATHER = 'https://api.brightsky.dev/weather';
+const AIR = 'https://air-quality-api.open-meteo.com/v1/air-quality';
+const ARCHIVE = 'https://archive-api.open-meteo.com/v1/archive';
+const PREVIOUS = 'https://previous-runs-api.open-meteo.com/v1/forecast';
+const REVERSE = 'https://nominatim.openstreetmap.org/reverse';
 
 export const ENS_MODEL = 'ecmwf_ifs025'; // ECMWF-Ensemble: 51 Läufe, 15 Tage
 
@@ -36,11 +44,13 @@ export function fetchForecast(p) {
   return getJSON(FC + '?' + qs({
     ...ll(p),
     current: 'temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,precipitation,cloud_cover,wind_speed_10m,wind_gusts_10m,wind_direction_10m',
-    hourly: 'temperature_2m,precipitation,precipitation_probability,weather_code,is_day,wind_speed_10m,wind_gusts_10m',
-    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max',
+    hourly: 'temperature_2m,precipitation,precipitation_probability,weather_code,is_day,wind_speed_10m,wind_gusts_10m,wind_direction_10m,'
+      + 'apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,visibility,uv_index,sunshine_duration,cloud_cover,snowfall',
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,sunrise,sunset,sunshine_duration,wind_speed_10m_max,wind_gusts_10m_max,uv_index_max,snowfall_sum,apparent_temperature_max,apparent_temperature_min',
     // Viertelstundenwerte für „Regen in den nächsten 2 Stunden“, wo es kein DWD-Radar gibt (mit etwas Reserve)
     minutely_15: 'precipitation,snowfall',
     forecast_minutely_15: 14,
+    past_days: 1, // gestern: für den Vergleich und den Verlauf des Luftdrucks
     timezone: 'auto',
     forecast_days: 16,
   }));
@@ -191,4 +201,105 @@ function toPlaces(j, plz) {
     lat: r.latitude,
     lon: r.longitude,
   }));
+}
+
+// ---- Luft, Pollen, Messwerte, Übliches, andere Modelle (seit 0.6.0) ----
+
+// Luftqualität und Pollen aus dem europäischen Modell CAMS: { aqi, parts: {...}, pollen: { Datum: { art: Tagesmittel } } }
+export async function fetchAir(p) {
+  const j = await getJSON(AIR + '?' + qs({
+    ...ll(p), current: 'european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone', hourly: POLLEN_KEYS.join(','), forecast_days: 4, timezone: 'auto',
+  }), 12000);
+  const c = j.current || {}, h = j.hourly || { time: [] }, sum = {};
+  h.time.forEach((t, i) => {
+    const day = sum[t.slice(0, 10)] = sum[t.slice(0, 10)] || {};
+    POLLEN_KEYS.forEach((k) => { if (h[k] && Number.isFinite(h[k][i])) { const x = day[k] = day[k] || { n: 0, s: 0 }; x.n++; x.s += h[k][i]; } });
+  });
+  const pollen = {};
+  Object.keys(sum).forEach((d) => { pollen[d] = {}; Object.keys(sum[d]).forEach((k) => { if (sum[d][k].n >= 12) pollen[d][k] = Math.round(sum[d][k].s / sum[d][k].n * 10) / 10; }); });
+  return { aqi: Number.isFinite(c.european_aqi) ? c.european_aqi : null, parts: { pm2_5: c.pm2_5, pm10: c.pm10, nitrogen_dioxide: c.nitrogen_dioxide, ozone: c.ozone }, pollen };
+}
+
+// Letzte Messung der nächsten Station des Wetterdienstes (nur Deutschland und Umgebung, sonst HTTP 404)
+export async function fetchStation(p) {
+  const j = await getJSON(STATION + '?' + qs({ lat: p.lat.toFixed(4), lon: p.lon.toFixed(4) }), 8000);
+  const w = j.weather, s = w && (j.sources || []).find((x) => x.id === w.source_id);
+  if (!s || !Number.isFinite(w.temperature)) return null;
+  return { at: Date.parse(w.timestamp), temp: w.temperature, wind: w.wind_speed_10, gust: w.wind_gust_speed_10, rain: w.precipitation_60, name: s.station_name, dist: s.distance / 1000, height: s.height };
+}
+
+// Übliche Höchst- und Tiefstwerte je Kalendertag: Mittel der letzten 30 Jahre, 15 Tage breit geglättet.
+// Liefert { max: [366 Werte], min: [...] }. Große Abfrage (rund 250 KB) – einmal je Ort laden und behalten.
+export async function fetchNormals(p) {
+  const y = new Date().getUTCFullYear() - 1;
+  const j = await getJSON(ARCHIVE + '?' + qs({ latitude: p.lat.toFixed(2), longitude: p.lon.toFixed(2), start_date: `${y - 29}-01-01`, end_date: `${y}-12-31`, daily: 'temperature_2m_max,temperature_2m_min', models: 'era5', timezone: 'auto' }), 30000);
+  const day = (k) => {
+    const n = new Array(366).fill(0), s = new Array(366).fill(0);
+    j.daily.time.forEach((t, i) => { const v = j.daily[k][i]; if (Number.isFinite(v)) { const d = dayIndex(t); n[d]++; s[d] += v; } });
+    return n.map((_, d) => {
+      let a = 0, b = 0;
+      for (let o = -7; o <= 7; o++) { const q = (d + o + 366) % 366; a += s[q]; b += n[q]; }
+      return b ? Math.round(a / b * 10) / 10 : null;
+    });
+  };
+  return { max: day('temperature_2m_max'), min: day('temperature_2m_min') };
+}
+// Platz eines Datums im Jahr (0–365), der 29. Februar hat immer seinen eigenen
+export const dayIndex = (date) => Math.round((Date.UTC(2024, Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))) - Date.UTC(2024, 0, 1)) / 864e5);
+
+// Wetterdienste im Vergleich. Alle vier rechnen mindestens vier Tage voraus.
+export const MODELS = [
+  { id: 'icon_seamless', name: 'DWD', land: 'Deutschland' },
+  { id: 'ecmwf_ifs025', name: 'ECMWF', land: 'Europa' },
+  { id: 'meteofrance_seamless', name: 'Météo-France', land: 'Frankreich' },
+  { id: 'gfs_seamless', name: 'NOAA', land: 'USA' },
+];
+// Liefert { Datum: [{ id, max, min, rain, sun }] }
+export async function fetchModels(p) {
+  const j = await getJSON(FC + '?' + qs({ ...ll(p), daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum,sunshine_duration', models: MODELS.map((m) => m.id).join(','), forecast_days: 16, timezone: 'auto' }));
+  const d = j.daily, out = {};
+  d.time.forEach((t, i) => {
+    const v = (k, m) => (d[`${k}_${m.id}`] && Number.isFinite(d[`${k}_${m.id}`][i]) ? d[`${k}_${m.id}`][i] : null);
+    out[t] = MODELS.map((m) => ({ id: m.id, max: v('temperature_2m_max', m), min: v('temperature_2m_min', m), rain: v('precipitation_sum', m), sun: v('sunshine_duration', m) }))
+      .filter((x) => x.max !== null && x.min !== null);
+  });
+  return out;
+}
+
+// Wer lag zuletzt richtig? Vorhersagen vom Vortag gegen die Messungen der nächsten Station, letzte 14 Tage.
+// Der feste Unterschied zwischen Ort und Station (z. B. Höhenlage) wird vorher für alle gemeinsam herausgerechnet.
+// Liefert { station, days, models: [{ id, err: mittlere Abweichung in °C }] } oder null.
+export async function fetchSkill(p) {
+  const d = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const [run, obs] = await Promise.all([
+    getJSON(PREVIOUS + '?' + qs({ ...ll(p), past_days: 14, forecast_days: 1, hourly: 'temperature_2m_previous_day1', models: MODELS.map((m) => m.id).join(','), timezone: 'UTC' }), 20000),
+    getJSON(WEATHER + '?' + qs({ lat: p.lat.toFixed(4), lon: p.lon.toFixed(4), date: d(14), last_date: d(0), tz: 'UTC' }), 15000),
+  ]);
+  const seen = {};
+  (obs.weather || []).forEach((w) => { if (Number.isFinite(w.temperature)) seen[w.timestamp.slice(0, 13)] = w.temperature; });
+  const h = run.hourly, now = new Date().toISOString().slice(0, 13);
+  const rows = h.time.map((t, i) => ({ t: t.slice(0, 13), obs: seen[t.slice(0, 13)], v: MODELS.map((m) => (h[`temperature_2m_previous_day1_${m.id}`] || [])[i]) }))
+    .filter((r) => r.t <= now && Number.isFinite(r.obs) && r.v.every(Number.isFinite));
+  if (rows.length < 7 * 24) return null;
+  const diffs = rows.flatMap((r) => r.v.map((x) => x - r.obs)).sort((a, b) => a - b), shift = diffs[Math.floor(diffs.length / 2)];
+  const src = (obs.sources || [])[0];
+  return {
+    station: src ? src.station_name : '', days: Math.round(rows.length / 24),
+    models: MODELS.map((m, k) => ({ id: m.id, err: rows.reduce((n, r) => n + Math.abs(r.v[k] - r.obs - shift), 0) / rows.length })).sort((a, b) => a.err - b.err),
+  };
+}
+
+// Aktuelles Wetter für mehrere Orte in einer Abfrage (Ortsliste)
+export async function fetchNow(places) {
+  const j = await getJSON(FC + '?' + qs({ latitude: places.map((p) => p.lat.toFixed(3)).join(','), longitude: places.map((p) => p.lon.toFixed(3)).join(','), current: 'temperature_2m,weather_code,is_day', daily: 'temperature_2m_max,temperature_2m_min', forecast_days: 1, timezone: 'auto' }), 12000);
+  return (Array.isArray(j) ? j : [j]).map((x) => ({ temp: x.current.temperature_2m, code: x.current.weather_code, day: x.current.is_day, max: x.daily.temperature_2m_max[0], min: x.daily.temperature_2m_min[0] }));
+}
+
+// Ortsname zu einer Position (OpenStreetMap). Nur nach einem Fingertipp oder bei deutlicher Ortsänderung aufrufen.
+export async function placeAt(lat, lon) {
+  const j = await getJSON(REVERSE + '?' + qs({ lat: lat.toFixed(3), lon: lon.toFixed(3), format: 'jsonv2', zoom: 14, addressdetails: 1, 'accept-language': 'de' }), 10000);
+  const a = j.address || {}, name = a.city || a.town || a.village || a.municipality || a.hamlet || a.county;
+  if (!name) return null;
+  const part = a.suburb || a.village || a.hamlet;
+  return { name, info: [part && part !== name ? part : '', a.county && a.county !== name ? a.county : '', a.state].filter(Boolean).join(', ') };
 }
