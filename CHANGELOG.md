@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.6.1 – 02.01.2027
+**Neu**
+- **Neues App-Symbol:** ein Fenster mit Sonne und Wolke. Das iPhone tauscht das Symbol auf dem Home-Bildschirm meist nicht von selbst aus. Dafür die App dort löschen und über Safari neu hinzufügen. **Vorher unter *Mehr* eine Sicherung speichern**, denn beim Löschen gehen die Einstellungen verloren, und danach die Sicherung wieder einlesen.
+
 ## 0.6.0 – 02.01.2027
 **Neu**
 - **Wetterbericht in Worten:** Ganz oben steht jetzt in zwei, drei Sätzen, was wichtig ist, z. B. „Regen von 15 bis 19 Uhr“ oder „Das sind 9° mehr als gestern“. Abends geht es um die Nacht und den nächsten Tag. Dazu höchstens drei Tipps: Glätte, Gewitter, Sturmböen, Frost, Hitze, Sonnenschutz, Pollen oder die beste Zeit für draußen.

@@ -1,46 +1,36 @@
-# Erzeugt die App-Symbole in icons/ (Sonne im Fenster).
-# Start im Projektordner mit Python 3 und Pillow:
+# Erzeugt die App-Symbole (PNG) in icons/ aus der Vorlage icons/icon.svg (Fenster, Sonne, Wolke).
+# Start im Projektordner mit Python 3 und Pillow; zum Zeichnen wird Microsoft Edge benutzt:
 #   python tools/make-icons.py
+import re
+import subprocess
+import tempfile
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "icons"
-OUT.mkdir(exist_ok=True)
-
+EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 S = 1024  # groß zeichnen, dann verkleinern (glatte Kanten)
+SVG = (OUT / "icon.svg").read_text(encoding="utf-8")
 
 
-def lerp(a, b, t):
-    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+def render(svg):
+    svg = re.sub(r'width="\d+" height="\d+">', f'width="{S}" height="{S}">', svg, count=1)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        page, shot = Path(tmp) / "icon.html", Path(tmp) / "icon.png"
+        page.write_text(f'<!doctype html><meta charset="utf-8"><style>body{{margin:0}}svg{{display:block}}</style>{svg}', encoding="utf-8")
+        subprocess.run([EDGE, "--headless=old", "--disable-gpu", "--hide-scrollbars", f"--user-data-dir={tmp}/profil",
+                        f"--window-size={S},{S}", f"--screenshot={shot}", page.as_uri()], check=True, timeout=60, capture_output=True)
+        return Image.open(shot).convert("RGB").resize((S, S))
 
 
-def draw():
-    img = Image.new("RGB", (S, S))
-    top, bottom = (24, 58, 112), (246, 150, 70)  # Himmel: dunkelblau -> Abendorange
-    px = img.load()
-    for y in range(S):
-        c = lerp(top, bottom, (y / (S - 1)) ** 1.3)
-        for x in range(S):
-            px[x, y] = c
-    d = ImageDraw.Draw(img)
-    # Sonne mit Strahlenkranz
-    cx, cy, r = S * 0.5, S * 0.54, S * 0.2
-    d.ellipse([cx - r * 1.45, cy - r * 1.45, cx + r * 1.45, cy + r * 1.45], fill=(255, 196, 70))
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 226, 92))
-    # Fensterrahmen (2 x 2 Scheiben)
-    m, w = S * 0.17, S * 0.045
-    col = (250, 250, 247)
-    d.rectangle([m, m, S - m, m + w], fill=col)
-    d.rectangle([m, S - m - w, S - m, S - m], fill=col)
-    d.rectangle([m, m, m + w, S - m], fill=col)
-    d.rectangle([S - m - w, m, S - m, S - m], fill=col)
-    d.rectangle([S / 2 - w / 2, m, S / 2 + w / 2, S - m], fill=col)
-    d.rectangle([m, S / 2 - w / 2 + S * 0.04, S - m, S / 2 + w / 2 + S * 0.04], fill=col)
-    return img
+# Android schneidet „maskable“ bis auf einen Kreis zu: Motiv kleiner, Hintergrund bleibt randlos
+background = '<rect width="512" height="512" fill="url(#a10)"/>'
+assert SVG.count(background) == 1
+maskable = SVG.replace(background, background + '<g transform="translate(67,67) scale(.74)">').replace("</svg>", "</g></svg>")
 
-
-img = draw()
+img = render(SVG)
 for name, size in (("icon-512.png", 512), ("icon-192.png", 192), ("apple-touch-icon.png", 180)):
     img.resize((size, size), Image.LANCZOS).save(OUT / name, optimize=True)
+render(maskable).resize((512, 512), Image.LANCZOS).save(OUT / "icon-maskable-512.png", optimize=True)
 print("Symbole erzeugt in", OUT)
