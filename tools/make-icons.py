@@ -5,7 +5,7 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "icons"
@@ -33,4 +33,14 @@ img = render(SVG)
 for name, size in (("icon-512.png", 512), ("icon-192.png", 192), ("apple-touch-icon.png", 180)):
     img.resize((size, size), Image.LANCZOS).save(OUT / name, optimize=True)
 render(maskable).resize((512, 512), Image.LANCZOS).save(OUT / "icon-maskable-512.png", optimize=True)
+
+# Startbilder fürs iPhone 16 Pro (402 x 874 Punkte, dreifache Auflösung): Symbol auf der Hintergrundfarbe der App
+mark = img.resize((360, 360), Image.LANCZOS)
+mask = Image.new("L", (S, S))
+ImageDraw.Draw(mask).rounded_rectangle((0, 0, S - 1, S - 1), S * 0.225, fill=255)
+mask = mask.resize((360, 360), Image.LANCZOS)
+for name, color in (("start-hell.png", "#f4f6f9"), ("start-dunkel.png", "#101418")):
+    page = Image.new("RGB", (1206, 2622), color)
+    page.paste(mark, ((1206 - 360) // 2, (2622 - 360) // 2), mask)
+    page.save(OUT / name, optimize=True)
 print("Symbole erzeugt in", OUT)

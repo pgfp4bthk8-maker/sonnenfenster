@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.6.3 – 02.01.2027
+**Behoben**
+- **Regenradar ohne Scrollen:** Die Karte ist jetzt immer genau so hoch, dass Legende und Zeitregler darunter zu sehen sind, auch in Safari mit Adressleiste und bei großer Schrift.
+
+**Optimiert fürs iPhone 16 Pro**
+- **Startbild:** Beim Öffnen vom Home-Bildschirm erscheint das App-Symbol auf hellem oder dunklem Grund statt einer weißen Fläche. Dafür muss die App einmal neu zum Home-Bildschirm hinzugefügt werden.
+- **Besser zu treffen:** Alle Knöpfe und Aufklapp-Zeilen sind jetzt mindestens so groß, wie Apple es empfiehlt.
+- **Sofortige Rückmeldung:** Beim Antippen werden Knöpfe und Kacheln kurz blasser.
+- **Mehr Karte:** Die Überschrift im Radar braucht weniger Platz. Im Querformat bleibt der Inhalt neben der Kamera-Aussparung sichtbar.
+
 ## 0.6.2 – 02.01.2027
 **Einfacher zu bedienen**
 - **Legende im Regenradar:** Direkt unter der Karte steht jetzt, was die Farben bedeuten: leichter, mäßiger, starker und extremer Regen mit den Werten in mm pro Stunde, dazu Sonne und Wolken. Bisher war sie unter dem Regler versteckt und zeigte nur Zahlen.

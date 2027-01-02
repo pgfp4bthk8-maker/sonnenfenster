@@ -19,7 +19,7 @@ import {
   standText, summarizeEnsemble, confHtml, LEVEL_TEXT, rainSoon,
 } from './wx.js';
 
-export const APP_VERSION = '0.6.2';
+export const APP_VERSION = '0.6.3';
 const FRESH_MS = 15 * 60e3;   // so lange gilt eine Prognose als frisch
 const OLD_MS = 3 * 3600e3;    // ab hier wird der Zeitstempel hervorgehoben
 
@@ -769,7 +769,7 @@ function viewSolar() {
 function viewRadar() {
   const p = currentPlace();
   return {
-    html: `<header class="top"><span class="place"><b>📡 Regenradar</b><span>${esc(p.name)}</span></span></header><div id="radar"></div>`,
+    html: `<header class="top slim"><span class="place"><b>📡 Regenradar</b><span>${esc(p.name)}</span></span></header><div id="radar"></div>`,
     after: () => { cleanup = mountRadar(document.getElementById('radar'), p); },
   };
 }

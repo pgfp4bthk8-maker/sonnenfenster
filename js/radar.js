@@ -192,7 +192,24 @@ export function mountRadar(root, place) {
 
   if (!L) { root.querySelector('#map').innerHTML = '<p class="notice">Die Karte konnte nicht geladen werden.</p>'; return () => {}; }
 
-  const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([place.lat, place.lon], 8);
+  // Kartenhöhe = Platz bis zur Menüleiste, abzüglich Legende und Regler. Gemessen statt gerechnet: passt auch mit
+  // Adressleiste, Rand am iPhone und großer Schrift.
+  const box = root.querySelector('#map'), ctl = root.querySelector('.radar-ctl'), tabs = document.getElementById('tabs');
+  let map = null;
+  function fit() {
+    if (window.scrollY > 4) return; // beim Scrollen klappt Safari die Adressleiste ein: Karte dabei nicht springen lassen
+    const m = box.getBoundingClientRect(), below = ctl.getBoundingClientRect().bottom - m.bottom;
+    const h = Math.max(170, Math.floor(tabs.getBoundingClientRect().top - m.top - below - 8));
+    if (Math.abs(h - m.height) < 1) return;
+    box.style.height = h + 'px';
+    if (map) map.invalidateSize({ animate: false });
+  }
+  fit();
+  const watch = new ResizeObserver(fit);
+  [root.querySelector('.radar-legend'), ctl, tabs].forEach((x) => watch.observe(x));
+  window.addEventListener('resize', fit);
+
+  map = L.map('map', { zoomControl: false, attributionControl: true }).setView([place.lat, place.lon], 8);
   map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
   L.control.zoom({ position: 'topright' }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -315,5 +332,5 @@ export function mountRadar(root, place) {
   loadRain();
   loadSky();
 
-  return () => { alive = false; if (timer) clearInterval(timer); map.remove(); };
+  return () => { alive = false; if (timer) clearInterval(timer); watch.disconnect(); window.removeEventListener('resize', fit); map.remove(); };
 }
