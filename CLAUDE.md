@@ -70,6 +70,7 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
 - **Speichern:** `persist()` liefert `false`, wenn das Gerät nicht speichert, und zeigt dann `#savewarn`.
 - **Ensemble:** `ecmwf_ifs025`, 51 Läufe, 15 Tage (letzter Tag teils leer). Zuverlässigkeit: Spanne (10.–90. Perzentil) der Höchsttemperatur und Anteil der Läufe mit ≥ 1 mm Regen (`summarizeEnsemble`).
 - **Radar (seit 0.5.0):** Zahlen statt Bilder: Bright Sky `/radar` mit `bbox` (Felder des DWD-Rasters, 1 km) nur für den Kartenausschnitt, alle Zeitpunkte in einer Abfrage (rund 0,5 s, 1 MB). `date`/`last_date` immer angeben, sonst kommt nur 1 Stunde Vorhersage. `radar.js` rechnet das polarstereografische Raster selbst in die Karte um (`toGrid`, `makePlate`) und zeichnet auf Canvas. Der Kartendienst des DWD (`maps.dwd.de`) war zu langsam (1 bis über 40 s je Bild).
+- **Kartenhöhe im Radar:** `fit()` in `radar.js` misst den Platz bis zur Menüleiste; Legende und Regler müssen ohne Scrollen sichtbar sein. Keine feste Höhe mit `100vh` (zählt in Safari die Fläche hinter der Adressleiste mit).
 - **Wolken und Sonne auf der Radarkarte:** `fetchSky`, Punktraster aus dem Wettermodell (fein um den Ort, grob erst beim Herauszoomen; 1 Stunde auf dem Gerät gemerkt als `sonnenfenster.cache.himmel-nah`/`-weit`; ein-/ausgeblendet über `sonnenfenster.radarsky`). Jeder Punkt zählt bei Open-Meteo als Abfrage (600 je Minute, 10.000 am Tag frei) – Raster klein halten.
 - **Sonnenstunden:** `sunOf` in `app.js` aus Open-Meteos `sunshine_duration` (Tageswert); Balken in der Tagesliste = Anteil an der Zeit zwischen Sonnenaufgang und -untergang.
 - **Nächste 24 Stunden:** `dayCurve` in `charts.js`; Temperatur und Niederschlag in zwei Feldern übereinander, keine zweite y-Achse.
@@ -85,6 +86,7 @@ Abgestimmter Plan: **`docs/plan-sonnenfenster.md`**. **Persönliches** (Angaben 
 ## Testen
 
 - Im Projektordner `node tools/server.js` (läuft auch mit sehr alten Node-Versionen), dann `http://localhost:8010`. Für Claude Code: `.claude/launch.json` (Name `sonnenfenster`).
+- Zielgerät iPhone 16 Pro: 402 × 874 Punkte, dreifache Auflösung, unten 34 Punkte Rand (`--safe-b`). Vom Home-Bildschirm ohne Statusleiste rund 402 × 812, in Safari rund 402 × 680. Tippflächen mindestens 44 Punkte. Startbilder `icons/start-*.png` aus `tools/make-icons.py`.
 - Handygröße 402 × 874 (aktuelle iPhones) und Hochformat. Hell und dunkel prüfen.
 - Nach Code-Änderungen die Seite wirklich neu laden (nur den Hash zu wechseln lädt keine neuen Module).
 - Module einzeln testen: im Browser `await import('/js/store.js?' + Date.now())`.

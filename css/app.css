@@ -71,7 +71,7 @@ h2 { font-size: 1.05rem; }
 .num { font-variant-numeric: tabular-nums; }
 .hidden { display: none !important; }
 
-#app { max-width: 640px; margin: 0 auto; padding: 8px 14px 24px; }
+#app { max-width: 640px; margin: 0 auto; padding: 8px max(14px, env(safe-area-inset-right, 0px)) 24px max(14px, env(safe-area-inset-left, 0px)); }
 
 /* ---------- Kopfzeile ---------- */
 .top {
@@ -242,7 +242,8 @@ input[type=text], input[type=search], input[type=number], select {
 
 /* ---------- Radar ---------- */
 .radar-wrap { margin: 0 -14px; }
-#map { height: calc(100vh - 318px - var(--safe-t) - var(--safe-b)); min-height: 320px; background: var(--card-2); }
+/* Nur der Startwert: fit() in radar.js misst nach, damit Legende und Regler ohne Scrollen sichtbar sind */
+#map { height: calc(100vh - 420px); min-height: 170px; background: var(--card-2); }
 .radar-ctl { display: flex; align-items: center; gap: 10px; padding: 10px 14px 0; }
 .radar-ctl input[type=range] { flex: 1; accent-color: var(--accent); min-height: 44px; }
 .radar-time { font-variant-numeric: tabular-nums; font-weight: 600; min-width: 7.5em; }
@@ -319,7 +320,7 @@ footer.src a { color: inherit; }
 .cp-state { text-align: center; min-height: 2.6em; margin: 6px 0 10px; color: var(--text-2); }
 .cp-state.warn { color: var(--old); font-weight: 600; }
 .sheet .btns .btn { flex: 1; }
-.side-card .btn.block { min-height: 40px; font-weight: 500; }
+.side-card .btn.block { min-height: 44px; font-weight: 500; }
 
 /* Mehrere Warnungen: Sammelzeile, darunter die einzelnen Warnungen */
 .alerts-all .more { color: var(--accent); }
@@ -343,7 +344,7 @@ footer.src a { color: inherit; }
 .remind p { margin: 0 0 10px; font-size: .92rem; }
 
 /* Tagesvergleich */
-.iconbtn.sm { width: 36px; height: 36px; min-width: 36px; font-size: .9rem; background: transparent; box-shadow: none; }
+.iconbtn.sm { width: 44px; height: 44px; min-width: 44px; margin: -6px -4px; font-size: .9rem; background: transparent; box-shadow: none; }
 table.yields td { vertical-align: middle; }
 table.yields td:last-child { padding: 0; width: 36px; }
 .good { color: var(--good); font-weight: 700; }
@@ -354,9 +355,10 @@ table.yields td:last-child { padding: 0; width: 36px; }
 .daynav .back { min-width: 0; }
 .daynav span { display: flex; gap: 8px; }
 .daynav .btn { background: var(--card); padding: 8px 14px; white-space: nowrap; }
-.card > details > summary { cursor: pointer; list-style: none; min-height: 28px; }
+.card > details > summary { cursor: pointer; list-style: none; min-height: 44px; margin: -8px 0; display: flex; align-items: center; }
+.card > details > summary h2 { flex: 1; }
+.card > details[open] > summary { margin-bottom: 0; }
 .card > details > summary h2 { margin: 0; }
-.card > details[open] > summary h2 { margin-bottom: 8px; }
 .card > details > summary::-webkit-details-marker, .side-card > summary::-webkit-details-marker { display: none; }
 .card > details > summary h2::after { content: "▾"; margin-left: auto; color: var(--accent); }
 .card > details[open] > summary h2::after { content: "▴"; }
@@ -457,3 +459,12 @@ body.locked { overflow: hidden; }
   display: flex; align-items: center; justify-content: center; font-size: 1.3rem; background: var(--card); color: var(--text-2); box-shadow: 0 2px 10px rgba(0, 0, 0, .2); pointer-events: none;
 }
 #pull.ready { background: var(--accent); color: var(--accent-ink); }
+
+/* ---------- Fingerbedienung (Maßstab: iPhone 16 Pro, 402 x 874 Punkte; Tippflächen mindestens 44 Punkte) ---------- */
+a, button, summary, label, input, select { touch-action: manipulation; } /* kein Warten auf einen Doppeltipp */
+.btn:active, .iconbtn:active, .tile:active, .day:active, .soon:active, .list .grow:active, .tabs a:active { opacity: .6; } /* sofort sichtbar, dass der Tipp ankam */
+.alert summary { min-height: 44px; }
+h2 .more { padding: 15px 0 15px 24px; margin: -15px 0; }
+#map .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; }
+.top.slim .place { display: flex; align-items: baseline; gap: 10px; }
+.top.slim .place span { font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
